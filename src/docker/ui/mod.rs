@@ -14,13 +14,13 @@ mod volumes;
 
 use super::api::{DiskUsage, Engine};
 use super::live::Live;
-use super::{audit, probe, Access, Inventory};
+use super::{Access, Inventory, audit, probe};
 use crate::app::Notices;
-use crate::linux::{spawn, Kind};
+use crate::linux::{Kind, spawn};
 use crate::theme::{self, pal};
 use eframe::egui::{self, RichText, Ui};
-use std::sync::mpsc::Receiver;
 use std::sync::Arc;
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -104,7 +104,14 @@ pub struct DockerUi {
 impl Default for DockerUi {
     fn default() -> Self {
         // developer aid next to SYSMON_SHOT: open the Docker page on a given tab
-        let tab = std::env::var("SYSMON_DOCKER_TAB").ok().and_then(|t| TABS.iter().find(|(_, l)| l.to_lowercase().starts_with(&t.to_lowercase())).map(|x| x.0)).unwrap_or(Tab::Overview);
+        let tab = std::env::var("SYSMON_DOCKER_TAB")
+            .ok()
+            .and_then(|t| {
+                TABS.iter()
+                    .find(|(_, l)| l.to_lowercase().starts_with(&t.to_lowercase()))
+                    .map(|x| x.0)
+            })
+            .unwrap_or(Tab::Overview);
         Self {
             started: false,
             tab,
@@ -162,7 +169,9 @@ impl DockerUi {
     pub fn refresh(&mut self, ctx: &egui::Context) {
         let Some(e) = self.engine() else { return };
         if self.inv_rx.is_none() {
-            self.inv_rx = Some(spawn(ctx, move || Inventory::fetch(&e).map_err(|e| e.to_string())));
+            self.inv_rx = Some(spawn(ctx, move || {
+                Inventory::fetch(&e).map_err(|e| e.to_string())
+            }));
         }
     }
 
@@ -170,12 +179,20 @@ impl DockerUi {
         let Some(e) = self.engine() else { return };
         if self.df_rx.is_none() {
             self.df_stale = false;
-            self.df_rx = Some(spawn(ctx, move || e.disk_usage().map_err(|e| e.to_string())));
+            self.df_rx = Some(spawn(ctx, move || {
+                e.disk_usage().map_err(|e| e.to_string())
+            }));
         }
     }
 
     /// Run a Docker operation on a worker. With `audit = Some((action, target))` the outcome is audited.
-    pub(super) fn run(&mut self, ctx: &egui::Context, label: impl Into<String>, audit: Option<(String, String)>, f: impl FnOnce(&Engine) -> Result<String, String> + Send + 'static) {
+    pub(super) fn run(
+        &mut self,
+        ctx: &egui::Context,
+        label: impl Into<String>,
+        audit: Option<(String, String)>,
+        f: impl FnOnce(&Engine) -> Result<String, String> + Send + 'static,
+    ) {
         let Some(e) = self.engine() else {
             self.toast(Kind::Error, "Docker is not connected");
             return;
@@ -264,7 +281,11 @@ impl DockerUi {
             self.busy.retain(|b| *b != d.label);
             changed = true;
             match d.result {
-                Ok(m) => n.ok(if m.is_empty() { format!("{}: done", d.label) } else { m }),
+                Ok(m) => n.ok(if m.is_empty() {
+                    format!("{}: done", d.label)
+                } else {
+                    m
+                }),
                 Err(e) => n.err(format!("{} failed: {e}", d.label)),
             }
         }
@@ -279,7 +300,11 @@ impl DockerUi {
                 self.gen_changed_at = Some(Instant::now());
             }
         }
-        if self.gen_changed_at.map(|t| t.elapsed() > Duration::from_millis(600)).unwrap_or(false) {
+        if self
+            .gen_changed_at
+            .map(|t| t.elapsed() > Duration::from_millis(600))
+            .unwrap_or(false)
+        {
             self.gen_changed_at = None;
             changed = true;
         }
@@ -307,13 +332,24 @@ impl DockerUi {
         if let Some(l) = &self.live {
             l.touch();
         }
-        if self.engine().is_some() && self.inv_at.map(|t| t.elapsed() > AUTO_REFRESH).unwrap_or(false) {
+        if self.engine().is_some()
+            && self
+                .inv_at
+                .map(|t| t.elapsed() > AUTO_REFRESH)
+                .unwrap_or(false)
+        {
             self.refresh(&ctx);
         }
         ctx.request_repaint_after(Duration::from_secs(2));
         let p = pal(ui);
         let sub = match (&self.inv, &self.access) {
-            (Some(i), Some(Access::Ready(e))) => format!("Docker Engine {} · API {} (using {}) · {}", i.version.version, i.version.api_version, e.api, e.socket.display()),
+            (Some(i), Some(Access::Ready(e))) => format!(
+                "Docker Engine {} · API {} (using {}) · {}",
+                i.version.version,
+                i.version.api_version,
+                e.api,
+                e.socket.display()
+            ),
             _ => "Containers, images, storage, networks, volumes, proxy and daemon settings".into(),
         };
         theme::page_title(ui, "Docker", &sub);
@@ -334,7 +370,11 @@ impl DockerUi {
                 ui.spinner();
             }
             if !self.busy.is_empty() {
-                ui.label(RichText::new(format!("Working: {}", self.busy.join(", "))).color(p.text_dim).small());
+                ui.label(
+                    RichText::new(format!("Working: {}", self.busy.join(", ")))
+                        .color(p.text_dim)
+                        .small(),
+                );
             }
         });
         // connection problems are explained instead of showing empty tables
@@ -405,11 +445,13 @@ impl DockerUi {
             ui.set_width(460.0);
             ui.heading(&c.title);
             ui.add_space(6.0);
-            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                for l in &c.lines {
-                    ui.add(egui::Label::new(l.as_str()).wrap());
-                }
-            });
+            egui::ScrollArea::vertical()
+                .max_height(320.0)
+                .show(ui, |ui| {
+                    for l in &c.lines {
+                        ui.add(egui::Label::new(l.as_str()).wrap());
+                    }
+                });
             if let Some(w) = &c.warning {
                 ui.add_space(4.0);
                 theme::note(ui, Kind::Warning, w);
@@ -424,7 +466,11 @@ impl DockerUi {
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(unlocked, |ui| {
-                    let b = if c.danger { theme::danger_button(ui, &c.button) } else { theme::primary_button(ui, &c.button) };
+                    let b = if c.danger {
+                        theme::danger_button(ui, &c.button)
+                    } else {
+                        theme::primary_button(ui, &c.button)
+                    };
                     if b.clicked() {
                         go = true;
                     }
@@ -462,14 +508,40 @@ pub(super) fn age(ts: i64) -> String {
     if ts <= 0 || ts > now + 60 {
         return "—".into();
     }
-    format!("{} ago", crate::linux::human_duration((now - ts) as u64).split(' ').take(2).collect::<Vec<_>>().join(" "))
+    format!(
+        "{} ago",
+        crate::linux::human_duration((now - ts) as u64)
+            .split(' ')
+            .take(2)
+            .collect::<Vec<_>>()
+            .join(" ")
+    )
 }
 
 /// Sortable column header; returns nothing, flips `asc` when the active column is clicked again.
-pub(super) fn sort_header<K: PartialEq + Copy>(ui: &mut Ui, label: &str, key: K, sort: &mut (K, bool)) {
+pub(super) fn sort_header<K: PartialEq + Copy>(
+    ui: &mut Ui,
+    label: &str,
+    key: K,
+    sort: &mut (K, bool),
+) {
     let p = pal(ui);
-    let arrow = if sort.0 == key { if sort.1 { " (asc)" } else { " (desc)" } } else { "" };
-    if ui.add(egui::Label::new(RichText::new(format!("{label}{arrow}")).strong().color(p.text_dim)).sense(egui::Sense::click())).clicked() {
+    let arrow = if sort.0 == key {
+        if sort.1 { " (asc)" } else { " (desc)" }
+    } else {
+        ""
+    };
+    if ui
+        .add(
+            egui::Label::new(
+                RichText::new(format!("{label}{arrow}"))
+                    .strong()
+                    .color(p.text_dim),
+            )
+            .sense(egui::Sense::click()),
+        )
+        .clicked()
+    {
         if sort.0 == key {
             sort.1 = !sort.1;
         } else {
@@ -484,7 +556,11 @@ pub(super) fn ord<T: PartialOrd>(a: T, b: T, asc: bool) -> std::cmp::Ordering {
 }
 
 pub(super) fn search(ui: &mut Ui, s: &mut String, hint: &str) {
-    ui.add(egui::TextEdit::singleline(s).hint_text(hint).desired_width(260.0));
+    ui.add(
+        egui::TextEdit::singleline(s)
+            .hint_text(hint)
+            .desired_width(260.0),
+    );
     if !s.is_empty() && ui.small_button("Clear").clicked() {
         s.clear();
     }
@@ -498,9 +574,17 @@ pub(super) fn matches(q: &str, fields: &[&str]) -> bool {
 /// Pretty JSON in a bounded, selectable monospace box.
 pub(super) fn json_box(ui: &mut Ui, id: &str, v: &serde_json::Value) {
     let mut text = serde_json::to_string_pretty(v).unwrap_or_default();
-    egui::ScrollArea::vertical().id_salt(id).max_height(380.0).show(ui, |ui| {
-        ui.add(egui::TextEdit::multiline(&mut text).code_editor().interactive(true).desired_width(f32::INFINITY));
-    });
+    egui::ScrollArea::vertical()
+        .id_salt(id)
+        .max_height(380.0)
+        .show(ui, |ui| {
+            ui.add(
+                egui::TextEdit::multiline(&mut text)
+                    .code_editor()
+                    .interactive(true)
+                    .desired_width(f32::INFINITY),
+            );
+        });
 }
 
 /// Table in a horizontal scroller so narrow windows scroll instead of squeezing columns.
@@ -516,7 +600,19 @@ pub(super) fn kind_text(ui: &mut Ui, k: Kind, s: &str) {
 /// Environment variables whose values must not be shown by default.
 pub(super) fn sensitive_key(k: &str) -> bool {
     let k = k.to_ascii_uppercase();
-    ["PASS", "SECRET", "TOKEN", "KEY", "CREDENTIAL", "AUTH", "PRIVATE", "COOKIE", "SESSION"].iter().any(|s| k.contains(s))
+    [
+        "PASS",
+        "SECRET",
+        "TOKEN",
+        "KEY",
+        "CREDENTIAL",
+        "AUTH",
+        "PRIVATE",
+        "COOKIE",
+        "SESSION",
+    ]
+    .iter()
+    .any(|s| k.contains(s))
 }
 
 pub(super) fn mask_env(kv: &str, reveal: bool) -> String {

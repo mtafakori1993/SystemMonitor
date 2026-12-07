@@ -1,6 +1,7 @@
 //! Network interface metrics: /proc/net/dev, /sys/class/net, getifaddrs, routes, resolv.conf.
 #[cfg(feature = "gui")]
-use crate::charts::{line_chart, Series};
+use crate::charts::{Series, line_chart};
+use crate::linux::Kind;
 use crate::linux::read_trim;
 #[cfg(feature = "gui")]
 use crate::linux::{human_bytes, human_rate};
@@ -8,7 +9,6 @@ use crate::linux::{human_bytes, human_rate};
 use crate::monitor::Snapshot;
 #[cfg(feature = "gui")]
 use crate::theme::{self, pal};
-use crate::linux::Kind;
 #[cfg(feature = "gui")]
 use eframe::egui::{self, RichText, Ui};
 use std::collections::{HashMap, VecDeque};
@@ -68,16 +68,42 @@ fn addresses() -> HashMap<String, (Vec<String>, Vec<String>)> {
         while !cur.is_null() {
             let a = &*cur;
             if !a.ifa_addr.is_null() {
-                let name = std::ffi::CStr::from_ptr(a.ifa_name).to_string_lossy().into_owned();
+                let name = std::ffi::CStr::from_ptr(a.ifa_name)
+                    .to_string_lossy()
+                    .into_owned();
                 match (*a.ifa_addr).sa_family as i32 {
                     libc::AF_INET => {
-                        let ip = Ipv4Addr::from(u32::from_be((*(a.ifa_addr as *const libc::sockaddr_in)).sin_addr.s_addr));
-                        let plen = if a.ifa_netmask.is_null() { 32 } else { u32::from_be((*(a.ifa_netmask as *const libc::sockaddr_in)).sin_addr.s_addr).count_ones() };
+                        let ip = Ipv4Addr::from(u32::from_be(
+                            (*(a.ifa_addr as *const libc::sockaddr_in)).sin_addr.s_addr,
+                        ));
+                        let plen = if a.ifa_netmask.is_null() {
+                            32
+                        } else {
+                            u32::from_be(
+                                (*(a.ifa_netmask as *const libc::sockaddr_in))
+                                    .sin_addr
+                                    .s_addr,
+                            )
+                            .count_ones()
+                        };
                         map.entry(name).or_default().0.push(format!("{ip}/{plen}"));
                     }
                     libc::AF_INET6 => {
-                        let ip = Ipv6Addr::from((*(a.ifa_addr as *const libc::sockaddr_in6)).sin6_addr.s6_addr);
-                        let plen = if a.ifa_netmask.is_null() { 128 } else { (*(a.ifa_netmask as *const libc::sockaddr_in6)).sin6_addr.s6_addr.iter().map(|b| b.count_ones()).sum() };
+                        let ip = Ipv6Addr::from(
+                            (*(a.ifa_addr as *const libc::sockaddr_in6))
+                                .sin6_addr
+                                .s6_addr,
+                        );
+                        let plen = if a.ifa_netmask.is_null() {
+                            128
+                        } else {
+                            (*(a.ifa_netmask as *const libc::sockaddr_in6))
+                                .sin6_addr
+                                .s6_addr
+                                .iter()
+                                .map(|b| b.count_ones())
+                                .sum()
+                        };
                         map.entry(name).or_default().1.push(format!("{ip}/{plen}"));
                     }
                     _ => {}
@@ -97,7 +123,8 @@ fn gateways() -> (HashMap<String, String>, HashMap<String, String>) {
             let f: Vec<&str> = l.split_whitespace().collect();
             if f.len() > 3 && f[1] == "00000000" {
                 if let Ok(gw) = u32::from_str_radix(f[2], 16) {
-                    g4.entry(f[0].to_string()).or_insert_with(|| Ipv4Addr::from(gw.swap_bytes()).to_string());
+                    g4.entry(f[0].to_string())
+                        .or_insert_with(|| Ipv4Addr::from(gw.swap_bytes()).to_string());
                 }
             }
         }
@@ -108,7 +135,8 @@ fn gateways() -> (HashMap<String, String>, HashMap<String, String>) {
             // dest, dest_plen, src, src_plen, next_hop, metric, refcnt, use, flags, iface
             if f.len() >= 10 && f[0] == "0".repeat(32) && f[1] == "00" && f[4] != "0".repeat(32) {
                 if let Ok(v) = u128::from_str_radix(f[4], 16) {
-                    g6.entry(f[9].to_string()).or_insert_with(|| Ipv6Addr::from(v).to_string());
+                    g6.entry(f[9].to_string())
+                        .or_insert_with(|| Ipv6Addr::from(v).to_string());
                 }
             }
         }
@@ -121,7 +149,9 @@ pub fn read_dns() -> (Vec<String>, Vec<String>) {
     let first = fs::read_to_string(path).unwrap_or_default();
     // systemd-resolved stub: show the real upstream servers instead of 127.0.0.53.
     let mut txt = first.clone();
-    if first.contains("127.0.0.53") && std::path::Path::new("/run/systemd/resolve/resolv.conf").exists() {
+    if first.contains("127.0.0.53")
+        && std::path::Path::new("/run/systemd/resolve/resolv.conf").exists()
+    {
         path = "/run/systemd/resolve/resolv.conf";
         txt = fs::read_to_string(path).unwrap_or(first);
     }
@@ -142,13 +172,21 @@ fn kind_of(name: &str) -> &'static str {
     let base = format!("/sys/class/net/{name}");
     if name == "lo" {
         "Loopback"
-    } else if fs::metadata(format!("{base}/wireless")).is_ok() || fs::metadata(format!("{base}/phy80211")).is_ok() {
+    } else if fs::metadata(format!("{base}/wireless")).is_ok()
+        || fs::metadata(format!("{base}/phy80211")).is_ok()
+    {
         "Wi-Fi"
     } else if fs::metadata(format!("{base}/bridge")).is_ok() {
         "Bridge"
-    } else if fs::metadata(format!("{base}/tun_flags")).is_ok() || name.starts_with("tun") || name.starts_with("wg") {
+    } else if fs::metadata(format!("{base}/tun_flags")).is_ok()
+        || name.starts_with("tun")
+        || name.starts_with("wg")
+    {
         "Tunnel"
-    } else if fs::read_link(&base).map(|p| p.to_string_lossy().contains("/virtual/")).unwrap_or(false) {
+    } else if fs::read_link(&base)
+        .map(|p| p.to_string_lossy().contains("/virtual/"))
+        .unwrap_or(false)
+    {
         "Virtual"
     } else {
         "Ethernet"
@@ -158,7 +196,10 @@ fn kind_of(name: &str) -> &'static str {
 impl NetSampler {
     pub fn sample(&mut self, n: &mut Net, cap: usize) {
         let now = Instant::now();
-        let dt = self.last.map(|t| now.duration_since(t).as_secs_f64()).unwrap_or(0.0);
+        let dt = self
+            .last
+            .map(|t| now.duration_since(t).as_secs_f64())
+            .unwrap_or(0.0);
         self.last = Some(now);
         let addrs = addresses();
         let (g4, g6) = gateways();
@@ -166,15 +207,23 @@ impl NetSampler {
         let (mut rx_sum, mut tx_sum) = (0.0, 0.0);
         if let Ok(s) = fs::read_to_string("/proc/net/dev") {
             for l in s.lines().skip(2) {
-                let Some((name, rest)) = l.split_once(':') else { continue };
+                let Some((name, rest)) = l.split_once(':') else {
+                    continue;
+                };
                 let name = name.trim().to_string();
-                let v: Vec<u64> = rest.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+                let v: Vec<u64> = rest
+                    .split_whitespace()
+                    .filter_map(|x| x.parse().ok())
+                    .collect();
                 if v.len() < 16 {
                     continue;
                 }
                 let (rx, tx) = (v[0], v[8]);
                 let (rbps, tbps) = match self.prev.get(&name) {
-                    Some(&(pr, pt)) if dt > 0.0 => (rx.saturating_sub(pr) as f64 / dt, tx.saturating_sub(pt) as f64 / dt),
+                    Some(&(pr, pt)) if dt > 0.0 => (
+                        rx.saturating_sub(pr) as f64 / dt,
+                        tx.saturating_sub(pt) as f64 / dt,
+                    ),
                     _ => (0.0, 0.0),
                 };
                 self.prev.insert(name.clone(), (rx, tx));
@@ -188,10 +237,16 @@ impl NetSampler {
                     tx_sum += tbps;
                 }
                 ifaces.push(Iface {
-                    state: read_trim(format!("{base}/operstate")).unwrap_or_else(|| "unknown".into()),
+                    state: read_trim(format!("{base}/operstate"))
+                        .unwrap_or_else(|| "unknown".into()),
                     mac: read_trim(format!("{base}/address")).unwrap_or_default(),
-                    mtu: read_trim(format!("{base}/mtu")).and_then(|s| s.parse().ok()).unwrap_or(0),
-                    speed: read_trim(format!("{base}/speed")).and_then(|s| s.parse::<i32>().ok()).filter(|s| *s > 0).map(|s| s as u32),
+                    mtu: read_trim(format!("{base}/mtu"))
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(0),
+                    speed: read_trim(format!("{base}/speed"))
+                        .and_then(|s| s.parse::<i32>().ok())
+                        .filter(|s| *s > 0)
+                        .map(|s| s as u32),
                     kind: kind_of(&name),
                     ipv4: a4,
                     ipv6: a6,
@@ -236,51 +291,111 @@ pub fn state_kind(state: &str) -> Kind {
 pub fn page(ui: &mut Ui, s: &Snapshot, selected: &mut String) {
     let n = &s.net;
     let p = pal(ui);
-    theme::page_title(ui, "Network", "Interfaces, throughput and resolver configuration");
+    theme::page_title(
+        ui,
+        "Network",
+        "Interfaces, throughput and resolver configuration",
+    );
     theme::card_grid(ui, 220.0, 4, |ui, i| {
-        theme::container(ui, ["Download", "Upload", "Total received", "Total sent"][i], |ui| {
-            let real = n.ifaces.iter().filter(|f| f.name != "lo");
-            match i {
-                0 => theme::big_value(ui, "All interfaces", &human_rate(n.rx_bps), Some(p.series[0])),
-                1 => theme::big_value(ui, "All interfaces", &human_rate(n.tx_bps), Some(p.series[1])),
-                2 => theme::big_value(ui, "Since boot", &human_bytes(real.map(|f| f.rx_total).sum()), None),
-                _ => theme::big_value(ui, "Since boot", &human_bytes(real.map(|f| f.tx_total).sum()), None),
-            }
-        });
+        theme::container(
+            ui,
+            ["Download", "Upload", "Total received", "Total sent"][i],
+            |ui| {
+                let real = n.ifaces.iter().filter(|f| f.name != "lo");
+                match i {
+                    0 => theme::big_value(
+                        ui,
+                        "All interfaces",
+                        &human_rate(n.rx_bps),
+                        Some(p.series[0]),
+                    ),
+                    1 => theme::big_value(
+                        ui,
+                        "All interfaces",
+                        &human_rate(n.tx_bps),
+                        Some(p.series[1]),
+                    ),
+                    2 => theme::big_value(
+                        ui,
+                        "Since boot",
+                        &human_bytes(real.map(|f| f.rx_total).sum()),
+                        None,
+                    ),
+                    _ => theme::big_value(
+                        ui,
+                        "Since boot",
+                        &human_bytes(real.map(|f| f.tx_total).sum()),
+                        None,
+                    ),
+                }
+            },
+        );
     });
     theme::container(ui, "Real-time throughput", |ui| {
         line_chart(
             ui,
             200.0,
             s.cap,
-            &[Series { name: "Download", color: p.series[0], data: &n.hist_rx }, Series { name: "Upload", color: p.series[1], data: &n.hist_tx }],
+            &[
+                Series {
+                    name: "Download",
+                    color: p.series[0],
+                    data: &n.hist_rx,
+                },
+                Series {
+                    name: "Upload",
+                    color: p.series[1],
+                    data: &n.hist_tx,
+                },
+            ],
             None,
             &|v| human_rate(v as f64),
         );
     });
     ui.add_space(8.0);
     theme::container(ui, "Interfaces", |ui| {
-        egui::Grid::new("ifaces").striped(true).num_columns(7).spacing([18.0, 8.0]).show(ui, |ui| {
-            for h in ["Name", "Status", "Type", "IPv4", "Down", "Up", "Total rx / tx"] {
-                ui.label(RichText::new(h).strong().color(p.text_dim));
-            }
-            ui.end_row();
-            for f in &n.ifaces {
-                if ui.selectable_label(*selected == f.name, &f.name).clicked() {
-                    *selected = f.name.clone();
+        egui::Grid::new("ifaces")
+            .striped(true)
+            .num_columns(7)
+            .spacing([18.0, 8.0])
+            .show(ui, |ui| {
+                for h in [
+                    "Name",
+                    "Status",
+                    "Type",
+                    "IPv4",
+                    "Down",
+                    "Up",
+                    "Total rx / tx",
+                ] {
+                    ui.label(RichText::new(h).strong().color(p.text_dim));
                 }
-                theme::status(ui, state_kind(&f.state), &f.state.to_uppercase());
-                ui.label(f.kind);
-                ui.label(f.ipv4.first().cloned().unwrap_or_else(|| "—".into()));
-                ui.label(human_rate(f.rx_bps));
-                ui.label(human_rate(f.tx_bps));
-                ui.label(format!("{} / {}", human_bytes(f.rx_total), human_bytes(f.tx_total)));
                 ui.end_row();
-            }
-        });
+                for f in &n.ifaces {
+                    if ui.selectable_label(*selected == f.name, &f.name).clicked() {
+                        *selected = f.name.clone();
+                    }
+                    theme::status(ui, state_kind(&f.state), &f.state.to_uppercase());
+                    ui.label(f.kind);
+                    ui.label(f.ipv4.first().cloned().unwrap_or_else(|| "—".into()));
+                    ui.label(human_rate(f.rx_bps));
+                    ui.label(human_rate(f.tx_bps));
+                    ui.label(format!(
+                        "{} / {}",
+                        human_bytes(f.rx_total),
+                        human_bytes(f.tx_total)
+                    ));
+                    ui.end_row();
+                }
+            });
     });
     if selected.is_empty() {
-        if let Some(f) = n.ifaces.iter().find(|f| f.state == "up" && f.name != "lo").or(n.ifaces.first()) {
+        if let Some(f) = n
+            .ifaces
+            .iter()
+            .find(|f| f.state == "up" && f.name != "lo")
+            .or(n.ifaces.first())
+        {
             *selected = f.name.clone();
         }
     }
@@ -291,24 +406,113 @@ pub fn page(ui: &mut Ui, s: &Snapshot, selected: &mut String) {
                 theme::container(ui, &format!("Interface {}", f.name), |ui| {
                     theme::kv(ui, "Status", f.state.to_uppercase());
                     theme::kv(ui, "Type", f.kind);
-                    theme::kv(ui, "MAC address", if f.mac.is_empty() { "—".into() } else { f.mac.clone() });
+                    theme::kv(
+                        ui,
+                        "MAC address",
+                        if f.mac.is_empty() {
+                            "—".into()
+                        } else {
+                            f.mac.clone()
+                        },
+                    );
                     theme::kv(ui, "MTU", f.mtu.to_string());
-                    theme::kv(ui, "Link speed", f.speed.map(|s| format!("{s} Mb/s")).unwrap_or_else(|| "—".into()));
-                    theme::kv(ui, "IPv4", if f.ipv4.is_empty() { "—".into() } else { f.ipv4.join(", ") });
-                    theme::kv(ui, "IPv6", if f.ipv6.is_empty() { "—".into() } else { f.ipv6.join(", ") });
-                    theme::kv(ui, "Gateway", [f.gateway4.clone(), f.gateway6.clone()].into_iter().flatten().collect::<Vec<_>>().join(", ").pipe_empty());
+                    theme::kv(
+                        ui,
+                        "Link speed",
+                        f.speed
+                            .map(|s| format!("{s} Mb/s"))
+                            .unwrap_or_else(|| "—".into()),
+                    );
+                    theme::kv(
+                        ui,
+                        "IPv4",
+                        if f.ipv4.is_empty() {
+                            "—".into()
+                        } else {
+                            f.ipv4.join(", ")
+                        },
+                    );
+                    theme::kv(
+                        ui,
+                        "IPv6",
+                        if f.ipv6.is_empty() {
+                            "—".into()
+                        } else {
+                            f.ipv6.join(", ")
+                        },
+                    );
+                    theme::kv(
+                        ui,
+                        "Gateway",
+                        [f.gateway4.clone(), f.gateway6.clone()]
+                            .into_iter()
+                            .flatten()
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                            .pipe_empty(),
+                    );
                     theme::kv(ui, "Errors rx/tx", format!("{} / {}", f.rx_err, f.tx_err));
                     ui.add_space(6.0);
-                    line_chart(ui, 120.0, s.cap, &[Series { name: "Down", color: p.series[0], data: &f.hist_rx }, Series { name: "Up", color: p.series[1], data: &f.hist_tx }], None, &|v| human_rate(v as f64));
+                    line_chart(
+                        ui,
+                        120.0,
+                        s.cap,
+                        &[
+                            Series {
+                                name: "Down",
+                                color: p.series[0],
+                                data: &f.hist_rx,
+                            },
+                            Series {
+                                name: "Up",
+                                color: p.series[1],
+                                data: &f.hist_tx,
+                            },
+                        ],
+                        None,
+                        &|v| human_rate(v as f64),
+                    );
                 });
             }
         } else {
             theme::container(ui, "Resolver", |ui| {
-                theme::kv(ui, "DNS servers", if n.dns.is_empty() { "—".into() } else { n.dns.join(", ") });
-                theme::kv(ui, "Search domains", if n.search.is_empty() { "—".into() } else { n.search.join(", ") });
-                let gws: Vec<String> = n.ifaces.iter().filter_map(|f| f.gateway4.as_ref().map(|g| format!("{g} ({})", f.name))).collect();
-                theme::kv(ui, "Default gateway", if gws.is_empty() { "—".into() } else { gws.join(", ") });
-                ui.label(RichText::new("Change DNS servers in the DNS Manager.").color(p.text_dim).small());
+                theme::kv(
+                    ui,
+                    "DNS servers",
+                    if n.dns.is_empty() {
+                        "—".into()
+                    } else {
+                        n.dns.join(", ")
+                    },
+                );
+                theme::kv(
+                    ui,
+                    "Search domains",
+                    if n.search.is_empty() {
+                        "—".into()
+                    } else {
+                        n.search.join(", ")
+                    },
+                );
+                let gws: Vec<String> = n
+                    .ifaces
+                    .iter()
+                    .filter_map(|f| f.gateway4.as_ref().map(|g| format!("{g} ({})", f.name)))
+                    .collect();
+                theme::kv(
+                    ui,
+                    "Default gateway",
+                    if gws.is_empty() {
+                        "—".into()
+                    } else {
+                        gws.join(", ")
+                    },
+                );
+                ui.label(
+                    RichText::new("Change DNS servers in the DNS Manager.")
+                        .color(p.text_dim)
+                        .small(),
+                );
             });
         }
     });

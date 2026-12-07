@@ -29,7 +29,9 @@ pub fn read_trim(p: impl AsRef<Path>) -> Option<String> {
 }
 
 pub fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"))
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp"))
 }
 
 pub fn config_home() -> PathBuf {
@@ -51,14 +53,31 @@ pub fn app_dir() -> PathBuf {
 /// with explicit permission bits. A crash leaves either the old or the new content, never a mix.
 pub fn write_atomic(path: &Path, content: &str, mode: u32) -> Result<(), String> {
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
     fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let tmp = parent.join(format!(".{name}.tmp.{}.{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let tmp = parent.join(format!(
+        ".{name}.tmp.{}.{}",
+        std::process::id(),
+        N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     let res = (|| {
-        let mut f = fs::OpenOptions::new().write(true).create_new(true).mode(mode).open(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
-        f.write_all(content.as_bytes()).map_err(|e| format!("{}: {e}", tmp.display()))?;
-        f.sync_all().map_err(|e| format!("{}: {e}", tmp.display()))?;
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(mode)
+            .open(&tmp)
+            .map_err(|e| format!("{}: {e}", tmp.display()))?;
+        f.write_all(content.as_bytes())
+            .map_err(|e| format!("{}: {e}", tmp.display()))?;
+        f.sync_all()
+            .map_err(|e| format!("{}: {e}", tmp.display()))?;
         fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
     })();
     if res.is_err() {
@@ -72,16 +91,20 @@ pub fn write_atomic(path: &Path, content: &str, mode: u32) -> Result<(), String>
 /// Run a program with an argument vector (never through a shell).
 pub fn run(prog: &str, args: &[&str]) -> Result<String, String> {
     let mut cmd = Command::new(prog);
-    cmd.args(args).env("LC_ALL", "C").stdin(std::process::Stdio::null());
+    cmd.args(args)
+        .env("LC_ALL", "C")
+        .stdin(std::process::Stdio::null());
     crate::shellenv::apply_to(&mut cmd);
-    let out = cmd
-        .output()
-        .map_err(|e| format!("{prog}: {e}"))?;
+    let out = cmd.output().map_err(|e| format!("{prog}: {e}"))?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     } else {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        Err(if err.is_empty() { format!("{prog} exited with {}", out.status) } else { err })
+        Err(if err.is_empty() {
+            format!("{prog} exited with {}", out.status)
+        } else {
+            err
+        })
     }
 }
 
@@ -89,7 +112,12 @@ pub fn which(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path)
         .map(|d| d.join(name))
-        .find(|p| p.is_file() && fs::metadata(p).map(|m| m.mode() & 0o111 != 0).unwrap_or(false))
+        .find(|p| {
+            p.is_file()
+                && fs::metadata(p)
+                    .map(|m| m.mode() & 0o111 != 0)
+                    .unwrap_or(false)
+        })
 }
 
 pub fn uid_names() -> HashMap<u32, String> {
@@ -115,7 +143,11 @@ pub fn human_bytes(b: u64) -> String {
         v /= 1024.0;
         i += 1;
     }
-    if i == 0 { format!("{b} B") } else { format!("{v:.1} {}", U[i]) }
+    if i == 0 {
+        format!("{b} B")
+    } else {
+        format!("{v:.1} {}", U[i])
+    }
 }
 
 pub fn human_rate(bps: f64) -> String {
@@ -124,7 +156,13 @@ pub fn human_rate(bps: f64) -> String {
 
 pub fn human_duration(secs: u64) -> String {
     let (d, h, m) = (secs / 86400, secs % 86400 / 3600, secs % 3600 / 60);
-    if d > 0 { format!("{d}d {h}h {m}m") } else if h > 0 { format!("{h}h {m}m") } else { format!("{m}m {}s", secs % 60) }
+    if d > 0 {
+        format!("{d}d {h}h {m}m")
+    } else if h > 0 {
+        format!("{h}h {m}m")
+    } else {
+        format!("{m}m {}s", secs % 60)
+    }
 }
 
 // ---------- validation ----------
@@ -141,7 +179,8 @@ pub fn valid_host(h: &str) -> bool {
             && l.len() <= 63
             && !l.starts_with('-')
             && !l.ends_with('-')
-            && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            && l.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     })
 }
 
@@ -151,7 +190,10 @@ pub fn parse_port(p: &str) -> Option<u16> {
 
 /// Parse a DNS server address; rejects unspecified/multicast/broadcast addresses.
 pub fn parse_dns_ip(s: &str) -> Result<std::net::IpAddr, String> {
-    let ip: std::net::IpAddr = s.trim().parse().map_err(|_| format!("'{}' is not a valid IP address", s.trim()))?;
+    let ip: std::net::IpAddr = s
+        .trim()
+        .parse()
+        .map_err(|_| format!("'{}' is not a valid IP address", s.trim()))?;
     if ip.is_unspecified() || ip.is_multicast() {
         return Err(format!("{ip} cannot be used as a DNS server"));
     }
@@ -168,7 +210,8 @@ pub fn valid_bypass(e: &str) -> bool {
     let e = e.trim();
     !e.is_empty()
         && e.len() <= 255
-        && e.chars().all(|c| c.is_ascii_alphanumeric() || ".-_*:/[]".contains(c))
+        && e.chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".-_*:/[]".contains(c))
 }
 
 pub fn valid_profile_name(n: &str) -> bool {
@@ -190,9 +233,18 @@ pub fn desktop() -> Desktop {
     let xdg = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let up = xdg.to_uppercase();
     Desktop {
-        gnome_like: ["GNOME", "UNITY", "CINNAMON", "MATE", "BUDGIE", "PANTHEON", "X-CINNAMON", "UBUNTU"]
-            .iter()
-            .any(|d| up.contains(d)),
+        gnome_like: [
+            "GNOME",
+            "UNITY",
+            "CINNAMON",
+            "MATE",
+            "BUDGIE",
+            "PANTHEON",
+            "X-CINNAMON",
+            "UBUNTU",
+        ]
+        .iter()
+        .any(|d| up.contains(d)),
         kde: up.contains("KDE"),
         session: std::env::var("XDG_SESSION_TYPE").unwrap_or_default(),
         xdg,
@@ -248,7 +300,12 @@ pub fn shutdown() -> &'static Stop {
 pub fn rt() -> &'static tokio::runtime::Runtime {
     static RT: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
     RT.get_or_init(|| {
-        tokio::runtime::Builder::new_multi_thread().worker_threads(1).thread_name("dbus-rt").enable_all().build().expect("tokio runtime")
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .thread_name("dbus-rt")
+            .enable_all()
+            .build()
+            .expect("tokio runtime")
     })
 }
 
@@ -277,7 +334,8 @@ pub fn detect_services() -> Services {
     let mut s = Services {
         pkexec: which("pkexec").is_some(),
         gsettings: which("gsettings").is_some(),
-        smartctl: which("smartctl").is_some() || std::path::Path::new("/usr/sbin/smartctl").exists(),
+        smartctl: which("smartctl").is_some()
+            || std::path::Path::new("/usr/sbin/smartctl").exists(),
         ..Default::default()
     };
     block_on(async {
@@ -317,11 +375,17 @@ pub fn spawn<T: Send + 'static>(
 // ---------- time ----------
 
 pub fn now_secs() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 pub fn now_millis() -> u128 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
 }
 
 /// UTC "YYYY-MM-DD HH:MM:SS" (civil-from-days algorithm, no external crate).
@@ -338,7 +402,12 @@ pub fn fmt_ts(secs: u64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = if m <= 2 { y + 1 } else { y };
-    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}", rem / 3600, rem % 3600 / 60, rem % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
 }
 
 /// Directory for configuration backups (mode 0700).
@@ -350,8 +419,23 @@ pub fn backup_dir(kind: &str) -> PathBuf {
 
 /// List `*.json` backups, newest first, as (path, display name).
 pub fn list_backups(kind: &str) -> Vec<(PathBuf, String)> {
-    let mut v: Vec<PathBuf> = fs::read_dir(backup_dir(kind)).map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().map(|e| e == "json").unwrap_or(false)).collect()).unwrap_or_default();
+    let mut v: Vec<PathBuf> = fs::read_dir(backup_dir(kind))
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().map(|e| e == "json").unwrap_or(false))
+                .collect()
+        })
+        .unwrap_or_default();
     v.sort();
     v.reverse();
-    v.into_iter().map(|p| { let n = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(); (p, n) }).collect()
+    v.into_iter()
+        .map(|p| {
+            let n = p
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            (p, n)
+        })
+        .collect()
 }

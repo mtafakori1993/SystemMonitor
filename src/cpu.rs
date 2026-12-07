@@ -1,6 +1,6 @@
 //! CPU metrics from /proc/stat, /proc/cpuinfo, /proc/loadavg and /sys.
 #[cfg(feature = "gui")]
-use crate::charts::{line_chart, Series};
+use crate::charts::{Series, line_chart};
 use crate::linux::read_trim;
 #[cfg(feature = "gui")]
 use crate::monitor::Snapshot;
@@ -51,7 +51,11 @@ fn parse_stat() -> Vec<(usize, u64, u64)> {
             if v.len() < 5 {
                 continue;
             }
-            let idx = if name == "cpu" { usize::MAX } else { name[3..].parse().unwrap_or(usize::MAX - 1) };
+            let idx = if name == "cpu" {
+                usize::MAX
+            } else {
+                name[3..].parse().unwrap_or(usize::MAX - 1)
+            };
             out.push((idx, v.iter().sum(), v[3] + v[4]));
         }
     }
@@ -99,7 +103,9 @@ impl CpuSampler {
                     None => continue,
                 };
                 match k {
-                    "model name" | "Model" | "Hardware" if c.model.is_empty() => c.model = v.to_string(),
+                    "model name" | "Model" | "Hardware" if c.model.is_empty() => {
+                        c.model = v.to_string()
+                    }
                     "vendor_id" if c.vendor.is_empty() => c.vendor = v.to_string(),
                     "processor" => threads += 1,
                     "physical id" => pid = v.to_string(),
@@ -110,7 +116,11 @@ impl CpuSampler {
                 }
             }
             c.threads = threads.max(1);
-            c.physical = if cores.is_empty() { c.threads } else { cores.len() };
+            c.physical = if cores.is_empty() {
+                c.threads
+            } else {
+                cores.len()
+            };
             if c.model.is_empty() {
                 c.model = "Unknown CPU".into();
             }
@@ -118,7 +128,9 @@ impl CpuSampler {
         }
         for (idx, total, idle) in parse_stat() {
             let pct = match self.prev.get(&idx) {
-                Some(&(pt, pi)) if total > pt => 100.0 * (1.0 - (idle - pi) as f32 / (total - pt) as f32),
+                Some(&(pt, pi)) if total > pt => {
+                    100.0 * (1.0 - (idle - pi) as f32 / (total - pt) as f32)
+                }
                 _ => 0.0,
             };
             self.prev.insert(idx, (total, idle));
@@ -137,25 +149,37 @@ impl CpuSampler {
         let mut max = 0;
         for i in 0..c.threads {
             let base = format!("/sys/devices/system/cpu/cpu{i}/cpufreq");
-            let f = read_trim(format!("{base}/scaling_cur_freq")).and_then(|s| s.parse::<u32>().ok()).map(|k| k / 1000);
+            let f = read_trim(format!("{base}/scaling_cur_freq"))
+                .and_then(|s| s.parse::<u32>().ok())
+                .map(|k| k / 1000);
             if let Some(f) = f {
                 c.freq_mhz.push(f);
             }
-            if let Some(m) = read_trim(format!("{base}/cpuinfo_max_freq")).and_then(|s| s.parse::<u32>().ok()) {
+            if let Some(m) =
+                read_trim(format!("{base}/cpuinfo_max_freq")).and_then(|s| s.parse::<u32>().ok())
+            {
                 max = max.max(m / 1000);
             }
         }
         if c.freq_mhz.is_empty() {
             // Fallback: /proc/cpuinfo "cpu MHz"
             if let Ok(s) = fs::read_to_string("/proc/cpuinfo") {
-                c.freq_mhz = s.lines().filter(|l| l.starts_with("cpu MHz")).filter_map(|l| l.split(':').nth(1)?.trim().parse::<f32>().ok()).map(|f| f as u32).collect();
+                c.freq_mhz = s
+                    .lines()
+                    .filter(|l| l.starts_with("cpu MHz"))
+                    .filter_map(|l| l.split(':').nth(1)?.trim().parse::<f32>().ok())
+                    .map(|f| f as u32)
+                    .collect();
             }
         }
         c.max_mhz = max;
-        c.governor = read_trim("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor").unwrap_or_default();
+        c.governor =
+            read_trim("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor").unwrap_or_default();
         c.temp = None;
         if let Some((p, name)) = &self.temp_path {
-            c.temp = read_trim(p).and_then(|s| s.parse::<f32>().ok()).map(|m| m / 1000.0);
+            c.temp = read_trim(p)
+                .and_then(|s| s.parse::<f32>().ok())
+                .map(|m| m / 1000.0);
             c.temp_label = name.clone();
         }
         if let Some(l) = read_trim("/proc/loadavg") {
@@ -163,7 +187,11 @@ impl CpuSampler {
             for i in 0..3 {
                 c.load[i] = f.get(i).and_then(|x| x.parse().ok()).unwrap_or(0.0);
             }
-            c.procs_running = f.get(3).and_then(|x| x.split('/').next()).and_then(|x| x.parse().ok()).unwrap_or(0);
+            c.procs_running = f
+                .get(3)
+                .and_then(|x| x.split('/').next())
+                .and_then(|x| x.parse().ok())
+                .unwrap_or(0);
         }
         crate::linux::push(&mut c.hist, c.usage, cap);
         let af = c.avg_freq();
@@ -176,13 +204,23 @@ impl CpuSampler {
 
 impl Cpu {
     pub fn avg_freq(&self) -> f32 {
-        if self.freq_mhz.is_empty() { 0.0 } else { self.freq_mhz.iter().sum::<u32>() as f32 / self.freq_mhz.len() as f32 }
+        if self.freq_mhz.is_empty() {
+            0.0
+        } else {
+            self.freq_mhz.iter().sum::<u32>() as f32 / self.freq_mhz.len() as f32
+        }
     }
 }
 
 #[cfg(feature = "gui")]
 pub fn temp_color(p: &theme::Palette, t: f32) -> egui::Color32 {
-    if t >= 85.0 { p.danger } else if t >= 70.0 { p.warning } else { p.success }
+    if t >= 85.0 {
+        p.danger
+    } else if t >= 70.0 {
+        p.warning
+    } else {
+        p.success
+    }
 }
 
 #[cfg(feature = "gui")]
@@ -191,49 +229,88 @@ pub fn page(ui: &mut Ui, s: &Snapshot) {
     let p = pal(ui);
     theme::page_title(ui, "CPU", &c.model);
     theme::card_grid(ui, 200.0, 4, |ui, i| {
-        theme::container(ui, ["Utilization", "Frequency", "Temperature", "Load average"][i], |ui| match i {
-            0 => {
-                theme::big_value(ui, "Total", &format!("{:.1}%", c.usage), Some(theme::usage_color(&p, c.usage)));
-                theme::meter(ui, c.usage / 100.0, theme::usage_color(&p, c.usage), 6.0);
-            }
-            1 => {
-                theme::big_value(ui, "Average", &format!("{:.0} MHz", c.avg_freq()), None);
-                if c.max_mhz > 0 {
-                    ui.label(RichText::new(format!("max {} MHz · {}", c.max_mhz, c.governor)).color(p.text_dim));
+        theme::container(
+            ui,
+            ["Utilization", "Frequency", "Temperature", "Load average"][i],
+            |ui| match i {
+                0 => {
+                    theme::big_value(
+                        ui,
+                        "Total",
+                        &format!("{:.1}%", c.usage),
+                        Some(theme::usage_color(&p, c.usage)),
+                    );
+                    theme::meter(ui, c.usage / 100.0, theme::usage_color(&p, c.usage), 6.0);
                 }
-            }
-            2 => match c.temp {
-                Some(t) => {
-                    theme::big_value(ui, &c.temp_label, &format!("{t:.0} °C"), Some(temp_color(&p, t)));
+                1 => {
+                    theme::big_value(ui, "Average", &format!("{:.0} MHz", c.avg_freq()), None);
+                    if c.max_mhz > 0 {
+                        ui.label(
+                            RichText::new(format!("max {} MHz · {}", c.max_mhz, c.governor))
+                                .color(p.text_dim),
+                        );
+                    }
                 }
-                None => {
-                    theme::big_value(ui, "Sensor", "n/a", None);
-                    ui.label(RichText::new("No hwmon CPU sensor exposed").color(p.text_dim));
+                2 => match c.temp {
+                    Some(t) => {
+                        theme::big_value(
+                            ui,
+                            &c.temp_label,
+                            &format!("{t:.0} °C"),
+                            Some(temp_color(&p, t)),
+                        );
+                    }
+                    None => {
+                        theme::big_value(ui, "Sensor", "n/a", None);
+                        ui.label(RichText::new("No hwmon CPU sensor exposed").color(p.text_dim));
+                    }
+                },
+                _ => {
+                    theme::big_value(ui, "1 min", &format!("{:.2}", c.load[0]), None);
+                    ui.label(
+                        RichText::new(format!("5 min {:.2} · 15 min {:.2}", c.load[1], c.load[2]))
+                            .color(p.text_dim),
+                    );
                 }
             },
-            _ => {
-                theme::big_value(ui, "1 min", &format!("{:.2}", c.load[0]), None);
-                ui.label(RichText::new(format!("5 min {:.2} · 15 min {:.2}", c.load[1], c.load[2])).color(p.text_dim));
-            }
-        });
+        );
     });
     theme::container(ui, "Utilization history", |ui| {
-        line_chart(ui, 200.0, s.cap, &[Series { name: "CPU %", color: p.series[0], data: &c.hist }], Some(100.0), &|v| format!("{v:.0}%"));
+        line_chart(
+            ui,
+            200.0,
+            s.cap,
+            &[Series {
+                name: "CPU %",
+                color: p.series[0],
+                data: &c.hist,
+            }],
+            Some(100.0),
+            &|v| format!("{v:.0}%"),
+        );
     });
     ui.add_space(8.0);
-    theme::container(ui, &format!("Per-core utilization ({} threads)", c.threads), |ui| {
-        theme::card_grid(ui, 220.0, c.per_core.len(), |ui, i| {
-            let u = c.per_core[i];
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("CPU {i}")).color(p.text_dim));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let f = c.freq_mhz.get(i).map(|f| format!("  {f} MHz")).unwrap_or_default();
-                    ui.label(RichText::new(format!("{u:>5.1}%{f}")).monospace());
+    theme::container(
+        ui,
+        &format!("Per-core utilization ({} threads)", c.threads),
+        |ui| {
+            theme::card_grid(ui, 220.0, c.per_core.len(), |ui, i| {
+                let u = c.per_core[i];
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("CPU {i}")).color(p.text_dim));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let f = c
+                            .freq_mhz
+                            .get(i)
+                            .map(|f| format!("  {f} MHz"))
+                            .unwrap_or_default();
+                        ui.label(RichText::new(format!("{u:>5.1}%{f}")).monospace());
+                    });
                 });
+                theme::meter(ui, u / 100.0, theme::usage_color(&p, u), 6.0);
             });
-            theme::meter(ui, u / 100.0, theme::usage_color(&p, u), 6.0);
-        });
-    });
+        },
+    );
     ui.add_space(8.0);
     theme::card_grid(ui, 360.0, 2, |ui, i| {
         if i == 0 {
@@ -246,9 +323,31 @@ pub fn page(ui: &mut Ui, s: &Snapshot) {
             });
         } else {
             theme::container(ui, "Frequency and temperature history", |ui| {
-                line_chart(ui, 110.0, s.cap, &[Series { name: "MHz", color: p.series[1], data: &c.hist_freq }], None, &|v| format!("{v:.0}"));
+                line_chart(
+                    ui,
+                    110.0,
+                    s.cap,
+                    &[Series {
+                        name: "MHz",
+                        color: p.series[1],
+                        data: &c.hist_freq,
+                    }],
+                    None,
+                    &|v| format!("{v:.0}"),
+                );
                 if !c.hist_temp.is_empty() {
-                    line_chart(ui, 110.0, s.cap, &[Series { name: "°C", color: p.series[4], data: &c.hist_temp }], None, &|v| format!("{v:.0}°"));
+                    line_chart(
+                        ui,
+                        110.0,
+                        s.cap,
+                        &[Series {
+                            name: "°C",
+                            color: p.series[4],
+                            data: &c.hist_temp,
+                        }],
+                        None,
+                        &|v| format!("{v:.0}°"),
+                    );
                 }
             });
         }

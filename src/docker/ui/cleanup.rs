@@ -2,11 +2,11 @@
 //! confirm, run item by item, show the results and the space recovered.
 use super::{Confirm, DockerUi};
 use crate::app::Notices;
+use crate::docker::Inventory;
 use crate::docker::api::Engine;
 use crate::docker::audit;
 use crate::docker::cleanup::{self, Category, Inputs, Plan, Report, Selection, VolumeScope};
-use crate::docker::Inventory;
-use crate::linux::{human_bytes, spawn, Kind};
+use crate::linux::{Kind, human_bytes, spawn};
 use crate::theme::{self, pal};
 use eframe::egui::{self, RichText, Ui};
 use std::sync::mpsc::Receiver;
@@ -52,9 +52,20 @@ impl State {
                 self.run_rx = None;
                 *st = audit::load_state();
                 if r.failed() == 0 {
-                    n.ok(format!("Cleanup finished: {} items removed, about {} recovered", r.ok(), human_bytes(r.reclaimed)));
+                    n.ok(format!(
+                        "Cleanup finished: {} items removed, about {} recovered",
+                        r.ok(),
+                        human_bytes(r.reclaimed)
+                    ));
                 } else {
-                    n.push(Kind::Warning, format!("Cleanup finished with {} failures ({} removed)", r.failed(), r.ok()));
+                    n.push(
+                        Kind::Warning,
+                        format!(
+                            "Cleanup finished with {} failures ({} removed)",
+                            r.failed(),
+                            r.ok()
+                        ),
+                    );
                 }
                 self.report = Some(r);
                 self.plan = None;
@@ -67,7 +78,16 @@ fn make_plan(e: &Engine, sel: Selection) -> Result<Plan, String> {
     // always from fresh data: the preview must match the state the deletion will see
     let inv = Inventory::fetch(e).map_err(|e| e.to_string())?;
     let df = e.disk_usage().map_err(|e| e.to_string())?;
-    Ok(cleanup::plan(sel, &Inputs { containers: &inv.containers, images: &inv.images, networks: &inv.networks, volumes: &inv.volumes, df: Some(&df) }))
+    Ok(cleanup::plan(
+        sel,
+        &Inputs {
+            containers: &inv.containers,
+            images: &inv.images,
+            networks: &inv.networks,
+            volumes: &inv.volumes,
+            df: Some(&df),
+        },
+    ))
 }
 
 pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
@@ -77,13 +97,25 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
     theme::container(ui, "What to clean", |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.label("Presets:");
-            if ui.button("docker system prune").on_hover_text("Stopped containers, unused networks, dangling images, build cache").clicked() {
+            if ui
+                .button("docker system prune")
+                .on_hover_text("Stopped containers, unused networks, dangling images, build cache")
+                .clicked()
+            {
                 d.cl.sel = Selection::system_prune();
             }
-            if ui.button("system prune -a").on_hover_text("… plus every image not used by a container").clicked() {
+            if ui
+                .button("system prune -a")
+                .on_hover_text("… plus every image not used by a container")
+                .clicked()
+            {
                 d.cl.sel = Selection::system_prune_all();
             }
-            if ui.button("system prune --volumes").on_hover_text("… plus unused anonymous volumes").clicked() {
+            if ui
+                .button("system prune --volumes")
+                .on_hover_text("… plus unused anonymous volumes")
+                .clicked()
+            {
                 d.cl.sel = Selection::system_prune_volumes();
             }
             if ui.button("Clear selection").clicked() {
@@ -92,11 +124,26 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
         });
         ui.separator();
         let s = &mut d.cl.sel;
-        ui.checkbox(&mut s.stopped_containers, "Stopped containers (exited, created, dead; running and paused ones are never touched)");
-        ui.checkbox(&mut s.dangling_images, "Dangling images (untagged leftovers of rebuilds and pulls)");
-        ui.checkbox(&mut s.unused_images, "Unused images (not used by any remaining container; can be pulled again)");
-        ui.checkbox(&mut s.unused_networks, "Unused networks (custom networks with no container attached)");
-        ui.checkbox(&mut s.build_cache, "Build cache (everything not in use by a running build)");
+        ui.checkbox(
+            &mut s.stopped_containers,
+            "Stopped containers (exited, created, dead; running and paused ones are never touched)",
+        );
+        ui.checkbox(
+            &mut s.dangling_images,
+            "Dangling images (untagged leftovers of rebuilds and pulls)",
+        );
+        ui.checkbox(
+            &mut s.unused_images,
+            "Unused images (not used by any remaining container; can be pulled again)",
+        );
+        ui.checkbox(
+            &mut s.unused_networks,
+            "Unused networks (custom networks with no container attached)",
+        );
+        ui.checkbox(
+            &mut s.build_cache,
+            "Build cache (everything not in use by a running build)",
+        );
         ui.horizontal(|ui| {
             ui.label("Unused volumes:");
             ui.selectable_value(&mut s.volumes, VolumeScope::None, "keep all");
@@ -104,7 +151,11 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
             ui.selectable_value(&mut s.volumes, VolumeScope::All, "anonymous and named");
         });
         if s.volumes != VolumeScope::None {
-            theme::note(ui, Kind::Warning, "Volumes hold application data (databases, uploads...). Deleted volumes cannot be recovered. You will be asked to type a confirmation, and volumes used by any container are always kept.");
+            theme::note(
+                ui,
+                Kind::Warning,
+                "Volumes hold application data (databases, uploads...). Deleted volumes cannot be recovered. You will be asked to type a confirmation, and volumes used by any container are always kept.",
+            );
         }
     });
     if d.cl.sel != before {
@@ -113,7 +164,12 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
     ui.add_space(8.0);
     let busy = d.cl.plan_rx.is_some() || d.cl.run_rx.is_some();
     ui.horizontal(|ui| {
-        let go = ui.add_enabled(!busy && !d.cl.sel.is_empty(), egui::Button::new(RichText::new("Preview cleanup").strong())).clicked();
+        let go = ui
+            .add_enabled(
+                !busy && !d.cl.sel.is_empty(),
+                egui::Button::new(RichText::new("Preview cleanup").strong()),
+            )
+            .clicked();
         if go || (d.cl.auto_preview && !busy) {
             d.cl.auto_preview = false;
             if let Some(e) = d.engine() {
@@ -124,7 +180,11 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
         }
         if busy {
             ui.spinner();
-            ui.label(if d.cl.run_rx.is_some() { "Cleaning up..." } else { "Building preview..." });
+            ui.label(if d.cl.run_rx.is_some() {
+                "Cleaning up..."
+            } else {
+                "Building preview..."
+            });
         }
     });
     if let Some(e) = &d.cl.plan_err {
@@ -135,7 +195,10 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
     }
     let Some(plan) = d.cl.plan.clone() else {
         if d.cl.report.is_none() {
-            ui.label(RichText::new("Nothing is deleted without a preview and a confirmation.").color(p.text_dim));
+            ui.label(
+                RichText::new("Nothing is deleted without a preview and a confirmation.")
+                    .color(p.text_dim),
+            );
         }
         return;
     };
@@ -144,33 +207,65 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
         if plan.items.is_empty() {
             theme::status(ui, Kind::Success, "Nothing to clean up for this selection.");
         } else {
-            theme::big_value(ui, &format!("{} items would be deleted", plan.items.len()), &format!("≈ {}", human_bytes(plan.estimate())), None);
+            theme::big_value(
+                ui,
+                &format!("{} items would be deleted", plan.items.len()),
+                &format!("≈ {}", human_bytes(plan.estimate())),
+                None,
+            );
             ui.label(RichText::new("Estimate: image sizes exclude layers shared with kept images; build cache is reported exactly by the engine after pruning.").color(p.text_dim).small());
         }
-        for cat in [Category::StoppedContainers, Category::DanglingImages, Category::UnusedImages, Category::UnusedNetworks, Category::UnusedVolumes, Category::BuildCache] {
+        for cat in [
+            Category::StoppedContainers,
+            Category::DanglingImages,
+            Category::UnusedImages,
+            Category::UnusedNetworks,
+            Category::UnusedVolumes,
+            Category::BuildCache,
+        ] {
             let items: Vec<_> = plan.items.iter().filter(|i| i.cat == cat).collect();
             if items.is_empty() {
                 continue;
             }
-            egui::CollapsingHeader::new(format!("{} — {} ({})", cat.label(), items.len(), human_bytes(plan.bytes(cat)))).id_salt(("dk_cl", cat.label())).default_open(cat == Category::UnusedVolumes || items.len() <= 8).show(ui, |ui| {
-                egui::Grid::new(("dk_clg", cat.label())).striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
-                    for it in items {
-                        ui.label(RichText::new(&it.name).strong());
-                        ui.label(it.size.map(human_bytes).unwrap_or_else(|| "?".into()));
-                        ui.add(egui::Label::new(RichText::new(&it.detail).color(p.text_dim)).truncate());
-                        match &it.warning {
-                            Some(w) => super::kind_text(ui, Kind::Warning, w),
-                            None => {
-                                ui.label("");
+            egui::CollapsingHeader::new(format!(
+                "{} — {} ({})",
+                cat.label(),
+                items.len(),
+                human_bytes(plan.bytes(cat))
+            ))
+            .id_salt(("dk_cl", cat.label()))
+            .default_open(cat == Category::UnusedVolumes || items.len() <= 8)
+            .show(ui, |ui| {
+                egui::Grid::new(("dk_clg", cat.label()))
+                    .striped(true)
+                    .spacing([14.0, 4.0])
+                    .show(ui, |ui| {
+                        for it in items {
+                            ui.label(RichText::new(&it.name).strong());
+                            ui.label(it.size.map(human_bytes).unwrap_or_else(|| "?".into()));
+                            ui.add(
+                                egui::Label::new(RichText::new(&it.detail).color(p.text_dim))
+                                    .truncate(),
+                            );
+                            match &it.warning {
+                                Some(w) => super::kind_text(ui, Kind::Warning, w),
+                                None => {
+                                    ui.label("");
+                                }
                             }
+                            ui.end_row();
                         }
-                        ui.end_row();
-                    }
-                });
+                    });
             });
         }
         if !plan.protected.is_empty() {
-            ui.checkbox(&mut d.cl.show_protected, format!("Show {} protected objects that are kept", plan.protected.len()));
+            ui.checkbox(
+                &mut d.cl.show_protected,
+                format!(
+                    "Show {} protected objects that are kept",
+                    plan.protected.len()
+                ),
+            );
             if d.cl.show_protected {
                 for (n, why) in &plan.protected {
                     ui.label(RichText::new(format!("kept: {n} — {why}")).color(p.text_dim));
@@ -179,7 +274,8 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
         }
         if !plan.items.is_empty() {
             ui.add_space(6.0);
-            if theme::danger_button(ui, &format!("Delete {} items...", plan.items.len())).clicked() {
+            if theme::danger_button(ui, &format!("Delete {} items...", plan.items.len())).clicked()
+            {
                 confirm(d, plan.clone());
             }
         }
@@ -188,16 +284,35 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
 
 fn confirm(d: &mut DockerUi, plan: Plan) {
     let mut lines = vec![];
-    for cat in [Category::StoppedContainers, Category::DanglingImages, Category::UnusedImages, Category::UnusedNetworks, Category::UnusedVolumes, Category::BuildCache] {
+    for cat in [
+        Category::StoppedContainers,
+        Category::DanglingImages,
+        Category::UnusedImages,
+        Category::UnusedNetworks,
+        Category::UnusedVolumes,
+        Category::BuildCache,
+    ] {
         let n = plan.count(cat);
         if n > 0 {
-            lines.push(format!("• {}: {n} ({})", cat.label(), human_bytes(plan.bytes(cat))));
+            lines.push(format!(
+                "• {}: {n} ({})",
+                cat.label(),
+                human_bytes(plan.bytes(cat))
+            ));
         }
     }
-    lines.push(format!("Estimated space recovered: {}", human_bytes(plan.estimate())));
+    lines.push(format!(
+        "Estimated space recovered: {}",
+        human_bytes(plan.estimate())
+    ));
     lines.push("Items are deleted one by one without force: anything that started being used after the preview is refused by Docker and reported.".into());
     let vols = plan.has_volumes();
-    let data: u64 = plan.items.iter().filter(|i| i.cat == Category::UnusedVolumes).filter_map(|i| i.size).sum();
+    let data: u64 = plan
+        .items
+        .iter()
+        .filter(|i| i.cat == Category::UnusedVolumes)
+        .filter_map(|i| i.size)
+        .sum();
     d.ask(Confirm {
         title: "Delete these Docker objects?".into(),
         lines,
@@ -223,24 +338,57 @@ fn confirm(d: &mut DockerUi, plan: Plan) {
 fn report(ui: &mut Ui, r: &Report) {
     let p = pal(ui);
     theme::container(ui, "Cleanup results", |ui| {
-        theme::status(ui, if r.failed() == 0 { Kind::Success } else { Kind::Warning }, &format!("{} removed, {} failed", r.ok(), r.failed()));
-        theme::kv(ui, "Space recovered (estimate + build cache)", human_bytes(r.reclaimed));
+        theme::status(
+            ui,
+            if r.failed() == 0 {
+                Kind::Success
+            } else {
+                Kind::Warning
+            },
+            &format!("{} removed, {} failed", r.ok(), r.failed()),
+        );
+        theme::kv(
+            ui,
+            "Space recovered (estimate + build cache)",
+            human_bytes(r.reclaimed),
+        );
         if let (Some(a), Some(b)) = (r.host_free_before, r.host_free_after) {
-            theme::kv(ui, "Free space on the Docker disk", format!("{} → {} ({}{})", human_bytes(a), human_bytes(b), if b >= a { "+" } else { "-" }, human_bytes(b.abs_diff(a))));
+            theme::kv(
+                ui,
+                "Free space on the Docker disk",
+                format!(
+                    "{} → {} ({}{})",
+                    human_bytes(a),
+                    human_bytes(b),
+                    if b >= a { "+" } else { "-" },
+                    human_bytes(b.abs_diff(a))
+                ),
+            );
         }
-        egui::ScrollArea::vertical().id_salt("dk_report").max_height(260.0).show(ui, |ui| {
-            egui::Grid::new("dk_report_g").striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
-                for o in &r.outcomes {
-                    match &o.result {
-                        Ok(()) => super::kind_text(ui, Kind::Success, "removed"),
-                        Err(_) => super::kind_text(ui, Kind::Error, "failed"),
-                    }
-                    ui.label(o.cat.label());
-                    ui.label(&o.name);
-                    ui.label(RichText::new(o.result.as_ref().err().cloned().unwrap_or_else(|| o.size.map(human_bytes).unwrap_or_default())).color(p.text_dim));
-                    ui.end_row();
-                }
+        egui::ScrollArea::vertical()
+            .id_salt("dk_report")
+            .max_height(260.0)
+            .show(ui, |ui| {
+                egui::Grid::new("dk_report_g")
+                    .striped(true)
+                    .spacing([14.0, 4.0])
+                    .show(ui, |ui| {
+                        for o in &r.outcomes {
+                            match &o.result {
+                                Ok(()) => super::kind_text(ui, Kind::Success, "removed"),
+                                Err(_) => super::kind_text(ui, Kind::Error, "failed"),
+                            }
+                            ui.label(o.cat.label());
+                            ui.label(&o.name);
+                            ui.label(
+                                RichText::new(o.result.as_ref().err().cloned().unwrap_or_else(
+                                    || o.size.map(human_bytes).unwrap_or_default(),
+                                ))
+                                .color(p.text_dim),
+                            );
+                            ui.end_row();
+                        }
+                    });
             });
-        });
     });
 }

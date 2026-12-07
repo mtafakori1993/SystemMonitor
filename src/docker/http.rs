@@ -17,7 +17,10 @@ pub enum Error {
     Denied(String),
     Timeout,
     /// The engine answered with an error status; `message` is the engine's own text.
-    Api { status: u16, message: String },
+    Api {
+        status: u16,
+        message: String,
+    },
     Protocol(String),
     /// Rejected before anything was sent (validation).
     Invalid(String),
@@ -27,7 +30,10 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::NotRunning(s) => write!(f, "Docker daemon not reachable: {s}"),
-            Error::Denied(s) => write!(f, "permission denied on the Docker socket ({s}); only root and members of the 'docker' group may manage Docker"),
+            Error::Denied(s) => write!(
+                f,
+                "permission denied on the Docker socket ({s}); only root and members of the 'docker' group may manage Docker"
+            ),
             Error::Timeout => write!(f, "the Docker daemon did not answer in time"),
             Error::Api { status, message } => write!(f, "{message} (HTTP {status})"),
             Error::Protocol(s) => write!(f, "unexpected response from Docker: {s}"),
@@ -60,11 +66,27 @@ pub fn connect(sock: &Path, timeout: Duration) -> Result<UnixStream, Error> {
     Ok(s)
 }
 
-fn write_request(s: &mut UnixStream, method: &str, path: &str, body: Option<&[u8]>, upgrade: bool) -> io::Result<()> {
-    let mut head = format!("{method} {path} HTTP/1.1\r\nHost: docker\r\nUser-Agent: SystemMonitor/{}\r\n", env!("CARGO_PKG_VERSION"));
-    head.push_str(if upgrade { "Connection: Upgrade\r\nUpgrade: tcp\r\n" } else { "Connection: close\r\n" });
+fn write_request(
+    s: &mut UnixStream,
+    method: &str,
+    path: &str,
+    body: Option<&[u8]>,
+    upgrade: bool,
+) -> io::Result<()> {
+    let mut head = format!(
+        "{method} {path} HTTP/1.1\r\nHost: docker\r\nUser-Agent: SystemMonitor/{}\r\n",
+        env!("CARGO_PKG_VERSION")
+    );
+    head.push_str(if upgrade {
+        "Connection: Upgrade\r\nUpgrade: tcp\r\n"
+    } else {
+        "Connection: close\r\n"
+    });
     if let Some(b) = body {
-        head.push_str(&format!("Content-Type: application/json\r\nContent-Length: {}\r\n", b.len()));
+        head.push_str(&format!(
+            "Content-Type: application/json\r\nContent-Length: {}\r\n",
+            b.len()
+        ));
     }
     head.push_str("\r\n");
     s.write_all(head.as_bytes())?;
@@ -79,9 +101,15 @@ fn read_head(r: &mut impl BufRead) -> Result<(u16, Vec<(String, String)>), Error
     let mut line = String::new();
     let mut total = 0;
     if r.read_line(&mut line)? == 0 {
-        return Err(Error::Protocol("connection closed before a response".into()));
+        return Err(Error::Protocol(
+            "connection closed before a response".into(),
+        ));
     }
-    let status = line.split_whitespace().nth(1).and_then(|s| s.parse::<u16>().ok()).ok_or_else(|| Error::Protocol(format!("bad status line {:?}", line.trim())))?;
+    let status = line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse::<u16>().ok())
+        .ok_or_else(|| Error::Protocol(format!("bad status line {:?}", line.trim())))?;
     let mut headers = vec![];
     loop {
         line.clear();
@@ -105,8 +133,14 @@ fn header<'a>(h: &'a [(String, String)], k: &str) -> Option<&'a str> {
 }
 
 /// Body reader honouring chunked encoding / Content-Length / close-delimited bodies.
-fn body_reader<R: BufRead + Send + 'static>(r: R, headers: &[(String, String)]) -> Box<dyn BufRead + Send> {
-    if header(headers, "transfer-encoding").map(|v| v.to_ascii_lowercase().contains("chunked")).unwrap_or(false) {
+fn body_reader<R: BufRead + Send + 'static>(
+    r: R,
+    headers: &[(String, String)],
+) -> Box<dyn BufRead + Send> {
+    if header(headers, "transfer-encoding")
+        .map(|v| v.to_ascii_lowercase().contains("chunked"))
+        .unwrap_or(false)
+    {
         Box::new(BufReader::new(Chunked::new(r)))
     } else if let Some(n) = header(headers, "content-length").and_then(|v| v.parse::<u64>().ok()) {
         Box::new(r.take(n))
@@ -120,16 +154,30 @@ pub fn error_message(body: &[u8]) -> String {
     serde_json::from_slice::<serde_json::Value>(body)
         .ok()
         .and_then(|v| v.get("message").and_then(|m| m.as_str()).map(String::from))
-        .unwrap_or_else(|| String::from_utf8_lossy(body).trim().chars().take(300).collect())
+        .unwrap_or_else(|| {
+            String::from_utf8_lossy(body)
+                .trim()
+                .chars()
+                .take(300)
+                .collect()
+        })
 }
 
-pub fn request(sock: &Path, timeout: Duration, method: &str, path: &str, body: Option<&[u8]>) -> Result<Resp, Error> {
+pub fn request(
+    sock: &Path,
+    timeout: Duration,
+    method: &str,
+    path: &str,
+    body: Option<&[u8]>,
+) -> Result<Resp, Error> {
     let mut s = connect(sock, timeout)?;
     write_request(&mut s, method, path, body, false)?;
     let mut r = BufReader::new(s);
     let (status, headers) = read_head(&mut r)?;
     let mut out = vec![];
-    body_reader(r, &headers).take(MAX_BODY + 1).read_to_end(&mut out)?;
+    body_reader(r, &headers)
+        .take(MAX_BODY + 1)
+        .read_to_end(&mut out)?;
     if out.len() as u64 > MAX_BODY {
         return Err(Error::Protocol("response too large".into()));
     }
@@ -157,7 +205,13 @@ impl Stream {
     }
 }
 
-pub fn stream(sock: &Path, connect_timeout: Duration, method: &str, path: &str, body: Option<&[u8]>) -> Result<Stream, Error> {
+pub fn stream(
+    sock: &Path,
+    connect_timeout: Duration,
+    method: &str,
+    path: &str,
+    body: Option<&[u8]>,
+) -> Result<Stream, Error> {
     let mut s = connect(sock, connect_timeout)?;
     write_request(&mut s, method, path, body, false)?;
     let cancel = s.try_clone()?;
@@ -166,15 +220,26 @@ pub fn stream(sock: &Path, connect_timeout: Duration, method: &str, path: &str, 
     if status >= 400 {
         let mut b = vec![];
         let _ = body_reader(r, &headers).take(1 << 16).read_to_end(&mut b);
-        return Err(Error::Api { status, message: error_message(&b) });
+        return Err(Error::Api {
+            status,
+            message: error_message(&b),
+        });
     }
     // Headers arrived; from here the stream may legitimately stay silent for a long time.
     cancel.set_read_timeout(None)?;
-    Ok(Stream { reader: body_reader(r, &headers), cancel })
+    Ok(Stream {
+        reader: body_reader(r, &headers),
+        cancel,
+    })
 }
 
 /// Hijacked bidirectional connection (exec). The reader keeps any bytes buffered after the 101 response.
-pub fn upgrade(sock: &Path, timeout: Duration, path: &str, body: &[u8]) -> Result<(BufReader<UnixStream>, UnixStream), Error> {
+pub fn upgrade(
+    sock: &Path,
+    timeout: Duration,
+    path: &str,
+    body: &[u8],
+) -> Result<(BufReader<UnixStream>, UnixStream), Error> {
     let mut s = connect(sock, timeout)?;
     write_request(&mut s, "POST", path, Some(body), true)?;
     let writer = s.try_clone()?;
@@ -183,7 +248,10 @@ pub fn upgrade(sock: &Path, timeout: Duration, path: &str, body: &[u8]) -> Resul
     if status != 101 && status != 200 {
         let mut b = vec![];
         let _ = body_reader(r, &headers).take(1 << 16).read_to_end(&mut b);
-        return Err(Error::Api { status, message: error_message(&b) });
+        return Err(Error::Api {
+            status,
+            message: error_message(&b),
+        });
     }
     writer.set_read_timeout(None)?;
     Ok((r, writer))
@@ -198,7 +266,11 @@ pub struct Chunked<R> {
 
 impl<R: BufRead> Chunked<R> {
     pub fn new(inner: R) -> Self {
-        Self { inner, left: 0, done: false }
+        Self {
+            inner,
+            left: 0,
+            done: false,
+        }
     }
 }
 
@@ -214,7 +286,12 @@ impl<R: BufRead> Read for Chunked<R> {
                 return Ok(0);
             }
             let hex = line.trim().split(';').next().unwrap_or("");
-            self.left = u64::from_str_radix(hex, 16).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, format!("bad chunk size {hex:?}")))?;
+            self.left = u64::from_str_radix(hex, 16).map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("bad chunk size {hex:?}"),
+                )
+            })?;
             if self.left == 0 {
                 self.done = true;
                 loop {
@@ -251,7 +328,10 @@ pub fn read_frame(r: &mut impl Read) -> io::Result<Option<(u8, Vec<u8>)>> {
     }
     let n = u32::from_be_bytes([h[4], h[5], h[6], h[7]]) as usize;
     if h[0] > 3 || h[1..4] != [0, 0, 0] || n > 8 << 20 {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "not a multiplexed stream"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "not a multiplexed stream",
+        ));
     }
     let mut p = vec![0u8; n];
     r.read_exact(&mut p)?;
@@ -260,5 +340,13 @@ pub fn read_frame(r: &mut impl Read) -> io::Result<Option<(u8, Vec<u8>)>> {
 
 /// Percent-encode a path segment or query value (RFC 3986 unreserved characters stay as they are).
 pub fn enc(s: &str) -> String {
-    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
 }

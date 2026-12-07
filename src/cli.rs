@@ -20,6 +20,7 @@ Commands:
   proxy-env SH   print proxy environment for bash|zsh|fish (use: eval \"$(SystemMonitor --cli proxy-env bash)\")
   shell-setup    status | install | remove [bash] [zsh] [fish]: managed, reversible start-up-file block
   docker [what]  Docker engine: status (default) | df | containers | images | preview [-a] [--volumes] | events | audit
+  ai [what]      AI usage: status (default) | providers | accounts | models | usage | quotas | costs | compare | refresh | json | export csv|json | benchmarks | offline on|off
   help           this text
 ";
 
@@ -40,7 +41,10 @@ pub fn run(args: &[String]) -> i32 {
 }
 
 fn snapshot_once() -> Arc<monitor::Snapshot> {
-    let cfg = Arc::new(Config { interval_ms: 250.into(), history: 30.into() });
+    let cfg = Arc::new(Config {
+        interval_ms: 250.into(),
+        history: 30.into(),
+    });
     let s = monitor::start(|| {}, cfg);
     // rates need two samples
     std::thread::sleep(Duration::from_millis(700));
@@ -61,17 +65,60 @@ fn status(json: bool) -> i32 {
         println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
         return 0;
     }
-    println!("{} · Linux {} · up {}", s.hostname, s.kernel, human_duration(s.uptime));
-    println!("CPU     {} ({} threads) {:.1}%  load {:.2} {:.2} {:.2}{}", s.cpu.model, s.cpu.threads, s.cpu.usage, s.cpu.load[0], s.cpu.load[1], s.cpu.load[2], s.cpu.temp.map(|t| format!("  {t:.0} °C")).unwrap_or_default());
-    println!("Memory  {} of {} ({:.1}%)  swap {} of {}", human_bytes(s.mem.used), human_bytes(s.mem.total), s.mem.pct(), human_bytes(s.mem.swap_used), human_bytes(s.mem.swap_total));
+    println!(
+        "{} · Linux {} · up {}",
+        s.hostname,
+        s.kernel,
+        human_duration(s.uptime)
+    );
+    println!(
+        "CPU     {} ({} threads) {:.1}%  load {:.2} {:.2} {:.2}{}",
+        s.cpu.model,
+        s.cpu.threads,
+        s.cpu.usage,
+        s.cpu.load[0],
+        s.cpu.load[1],
+        s.cpu.load[2],
+        s.cpu
+            .temp
+            .map(|t| format!("  {t:.0} °C"))
+            .unwrap_or_default()
+    );
+    println!(
+        "Memory  {} of {} ({:.1}%)  swap {} of {}",
+        human_bytes(s.mem.used),
+        human_bytes(s.mem.total),
+        s.mem.pct(),
+        human_bytes(s.mem.swap_used),
+        human_bytes(s.mem.swap_total)
+    );
     for i in s.net.ifaces.iter().filter(|i| i.name != "lo") {
-        println!("Net     {:<12} {:<8} ↓ {:>12} ↑ {:>12}", i.name, i.state, human_rate(i.rx_bps), human_rate(i.tx_bps));
+        println!(
+            "Net     {:<12} {:<8} ↓ {:>12} ↑ {:>12}",
+            i.name,
+            i.state,
+            human_rate(i.rx_bps),
+            human_rate(i.tx_bps)
+        );
     }
     for f in &s.storage.fs {
-        println!("Disk    {:<24} {:<8} {} used of {}", f.mount, f.fstype, human_bytes(f.used), human_bytes(f.total));
+        println!(
+            "Disk    {:<24} {:<8} {} used of {}",
+            f.mount,
+            f.fstype,
+            human_bytes(f.used),
+            human_bytes(f.total)
+        );
     }
     for d in &s.storage.devices {
-        println!("Device  /dev/{:<10} {:<9} {:>10} {}{}", d.name, d.kind, human_bytes(d.size), d.model, d.temp.map(|t| format!("  {t:.0} °C")).unwrap_or_default());
+        println!(
+            "Device  /dev/{:<10} {:<9} {:>10} {}{}",
+            d.name,
+            d.kind,
+            human_bytes(d.size),
+            d.model,
+            d.temp.map(|t| format!("  {t:.0} °C")).unwrap_or_default()
+        );
     }
     0
 }
@@ -90,7 +137,17 @@ fn gfx() -> i32 {
         println!("{l}");
     }
     let plan = r.plan(crate::gfx::Mode::Auto);
-    println!("Auto plan: {}", if plan.is_empty() { "none".into() } else { plan.iter().map(|s| s.name()).collect::<Vec<_>>().join(" → ") });
+    println!(
+        "Auto plan: {}",
+        if plan.is_empty() {
+            "none".into()
+        } else {
+            plan.iter()
+                .map(|s| s.name())
+                .collect::<Vec<_>>()
+                .join(" → ")
+        }
+    );
     let p = r.problems();
     if p.is_empty() {
         println!("No problems found.");
@@ -105,7 +162,16 @@ fn gfx() -> i32 {
 
 fn smart(rest: &[String]) -> i32 {
     use crate::smart::{self, State};
-    let devs: Vec<String> = if rest.is_empty() { snapshot_once().storage.devices.iter().map(|d| d.name.clone()).collect() } else { rest.to_vec() };
+    let devs: Vec<String> = if rest.is_empty() {
+        snapshot_once()
+            .storage
+            .devices
+            .iter()
+            .map(|d| d.name.clone())
+            .collect()
+    } else {
+        rest.to_vec()
+    };
     let mut code = 0;
     for d in devs {
         let r = smart::check(&d, false);
@@ -113,7 +179,12 @@ fn smart(rest: &[String]) -> i32 {
         if !r.model.is_empty() {
             println!("  model {} firmware {}", r.model, r.firmware);
         }
-        for (k, v) in [("temperature °C", r.temperature_c.map(|v| v.to_string())), ("power-on hours", r.power_on_hours.map(|v| v.to_string())), ("endurance used %", r.wear_used_pct.map(|v| v.to_string())), ("spare %", r.spare_pct.map(|v| v.to_string()))] {
+        for (k, v) in [
+            ("temperature °C", r.temperature_c.map(|v| v.to_string())),
+            ("power-on hours", r.power_on_hours.map(|v| v.to_string())),
+            ("endurance used %", r.wear_used_pct.map(|v| v.to_string())),
+            ("spare %", r.spare_pct.map(|v| v.to_string())),
+        ] {
             if let Some(v) = v {
                 println!("  {k}: {v}");
             }
@@ -131,9 +202,11 @@ fn smart(rest: &[String]) -> i32 {
 }
 
 fn proxy_env(rest: &[String]) -> i32 {
-    use crate::shellenv::{export_script, Shell};
+    use crate::shellenv::{Shell, export_script};
     let Some(sh) = rest.first().and_then(|s| Shell::parse(s)) else {
-        eprintln!("usage: SystemMonitor --cli proxy-env bash|zsh|fish\n  eval \"$(SystemMonitor --cli proxy-env bash)\"   # bring this terminal up to date\n  SystemMonitor --cli proxy-env fish | source");
+        eprintln!(
+            "usage: SystemMonitor --cli proxy-env bash|zsh|fish\n  eval \"$(SystemMonitor --cli proxy-env bash)\"   # bring this terminal up to date\n  SystemMonitor --cli proxy-env fish | source"
+        );
         return 2;
     };
     print!("{}", export_script(sh, &crate::proxy::session_env()));
@@ -144,16 +217,28 @@ fn shell_setup(rest: &[String]) -> i32 {
     use crate::shellenv::{self, Dirs, Shell};
     let d = Dirs::current();
     let action = rest.first().map(String::as_str).unwrap_or("status");
-    let mut shells: Vec<Shell> = rest.iter().skip(1).filter_map(|s| Shell::parse(s)).collect();
+    let mut shells: Vec<Shell> = rest
+        .iter()
+        .skip(1)
+        .filter_map(|s| Shell::parse(s))
+        .collect();
     if shells.is_empty() {
-        shells = shellenv::ALL.iter().copied().filter(|s| s.installed()).collect();
+        shells = shellenv::ALL
+            .iter()
+            .copied()
+            .filter(|s| s.installed())
+            .collect();
     }
     let mut code = 0;
     match action {
         "status" => shellenv::status(&d).iter().for_each(|l| println!("{l}")),
         "install" | "remove" => {
             for s in shells {
-                match if action == "install" { shellenv::install(s, &d) } else { shellenv::remove(s, &d) } {
+                match if action == "install" {
+                    shellenv::install(s, &d)
+                } else {
+                    shellenv::remove(s, &d)
+                } {
                     Ok(m) => println!("{m}"),
                     Err(e) => {
                         eprintln!("{e}");
@@ -162,11 +247,15 @@ fn shell_setup(rest: &[String]) -> i32 {
                 }
             }
             if action == "install" {
-                println!("Already-open terminals do not change by themselves (a process cannot alter its parent's environment).\nIn each one run:  eval \"$(SystemMonitor --cli proxy-env bash)\"   (zsh: same; fish: SystemMonitor --cli proxy-env fish | source)");
+                println!(
+                    "Already-open terminals do not change by themselves (a process cannot alter its parent's environment).\nIn each one run:  eval \"$(SystemMonitor --cli proxy-env bash)\"   (zsh: same; fish: SystemMonitor --cli proxy-env fish | source)"
+                );
             }
         }
         _ => {
-            eprintln!("usage: SystemMonitor --cli shell-setup [status|install|remove] [bash] [zsh] [fish]");
+            eprintln!(
+                "usage: SystemMonitor --cli shell-setup [status|install|remove] [bash] [zsh] [fish]"
+            );
             code = 2;
         }
     }
@@ -176,13 +265,34 @@ fn shell_setup(rest: &[String]) -> i32 {
 fn proxy_status() -> i32 {
     let d = linux::desktop();
     let g = crate::proxy::gnome_probe(&d);
-    println!("GNOME session: {}   gsettings: {}   schema org.gnome.system.proxy: {}   backend: {}   dconf module: {}", g.gnome_session, g.gsettings, g.schema, g.backend, g.dconf_module);
-    println!("GNOME proxy writes: {}", if g.usable() { "usable (each write is read back and rolled back on mismatch)" } else { "NOT usable" });
+    println!(
+        "GNOME session: {}   gsettings: {}   schema org.gnome.system.proxy: {}   backend: {}   dconf module: {}",
+        g.gnome_session, g.gsettings, g.schema, g.backend, g.dconf_module
+    );
+    println!(
+        "GNOME proxy writes: {}",
+        if g.usable() {
+            "usable (each write is read back and rolled back on mismatch)"
+        } else {
+            "NOT usable"
+        }
+    );
     for p in &g.problems {
         println!("  problem: {p}");
     }
     let env = crate::proxy::session_env();
-    println!("Session environment (new processes): {}", if env.is_empty() { "no proxy".to_string() } else { env.iter().filter(|(k, _)| k.chars().all(|c| c.is_lowercase() || c == '_')).map(|(k, v)| format!("{k}={}", crate::proxy::mask(v))).collect::<Vec<_>>().join(" ") });
+    println!(
+        "Session environment (new processes): {}",
+        if env.is_empty() {
+            "no proxy".to_string()
+        } else {
+            env.iter()
+                .filter(|(k, _)| k.chars().all(|c| c.is_lowercase() || c == '_'))
+                .map(|(k, v)| format!("{k}={}", crate::proxy::mask(v)))
+                .collect::<Vec<_>>()
+                .join(" ")
+        }
+    );
     for l in crate::shellenv::status(&crate::shellenv::Dirs::current()) {
         println!("Shell {l}");
     }
@@ -213,6 +323,7 @@ fn extra(cmd: &str, rest: &[String]) -> i32 {
         "shell-setup" => return shell_setup(rest),
         "proxy" => return proxy_status(),
         "docker" => return crate::docker::cli::run(rest),
+        "ai" => return crate::ai::cli::run(rest),
         _ => {}
     }
     eprintln!("unknown command '{cmd}'\n\n{USAGE}");

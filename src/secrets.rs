@@ -15,7 +15,11 @@ fn e(x: impl std::fmt::Display) -> String {
 }
 
 fn attrs(kind: &str, name: &str) -> HashMap<String, String> {
-    HashMap::from([("application".to_string(), "SystemMonitor".to_string()), ("kind".to_string(), kind.to_string()), ("profile".to_string(), name.to_string())])
+    HashMap::from([
+        ("application".to_string(), "SystemMonitor".to_string()),
+        ("kind".to_string(), kind.to_string()),
+        ("profile".to_string(), name.to_string()),
+    ])
 }
 
 async fn proxy<'a>(c: &'a Connection, path: &'a str, iface: &'a str) -> Result<Proxy<'a>, String> {
@@ -24,7 +28,10 @@ async fn proxy<'a>(c: &'a Connection, path: &'a str, iface: &'a str) -> Result<P
 
 async fn session(c: &Connection) -> Result<OwnedObjectPath, String> {
     let svc = proxy(c, SVC_PATH, SVC).await?;
-    let (_out, path): (zbus::OwnedVariant, OwnedObjectPath) = svc.call("OpenSession", &("plain", Variant::new(""))).await.map_err(e)?;
+    let (_out, path): (zbus::OwnedVariant, OwnedObjectPath) = svc
+        .call("OpenSession", &("plain", Variant::new("")))
+        .await
+        .map_err(e)?;
     Ok(path)
 }
 
@@ -44,7 +51,8 @@ async fn run_prompt(c: &Connection, prompt: &OwnedObjectPath) -> Result<(), Stri
 
 async fn unlock(c: &Connection, objs: Vec<OwnedObjectPath>) -> Result<(), String> {
     let svc = proxy(c, SVC_PATH, SVC).await?;
-    let (_u, prompt): (Vec<OwnedObjectPath>, OwnedObjectPath) = svc.call("Unlock", &(objs,)).await.map_err(e)?;
+    let (_u, prompt): (Vec<OwnedObjectPath>, OwnedObjectPath) =
+        svc.call("Unlock", &(objs,)).await.map_err(e)?;
     run_prompt(c, &prompt).await
 }
 
@@ -56,31 +64,55 @@ pub async fn store(kind: &str, name: &str, label: &str, secret: &str) -> Result<
     let coll = proxy(&c, coll_path, "org.freedesktop.Secret.Collection").await?;
     let props: HashMap<&str, Variant> = HashMap::from([
         ("org.freedesktop.Secret.Item.Label", Variant::new(label)),
-        ("org.freedesktop.Secret.Item.Attributes", Variant::new(attrs(kind, name))),
+        (
+            "org.freedesktop.Secret.Item.Attributes",
+            Variant::new(attrs(kind, name)),
+        ),
     ]);
-    let sec: Secret = (sess, vec![], secret.as_bytes().to_vec(), "text/plain".into());
-    let (_item, prompt): (OwnedObjectPath, OwnedObjectPath) = coll.call("CreateItem", &(props, sec, true)).await.map_err(e)?;
+    let sec: Secret = (
+        sess,
+        vec![],
+        secret.as_bytes().to_vec(),
+        "text/plain".into(),
+    );
+    let (_item, prompt): (OwnedObjectPath, OwnedObjectPath) = coll
+        .call("CreateItem", &(props, sec, true))
+        .await
+        .map_err(e)?;
     run_prompt(&c, &prompt).await
 }
 
 pub async fn lookup(kind: &str, name: &str) -> Result<Option<String>, String> {
     let c = Connection::session().await.map_err(e)?;
     let svc = proxy(&c, SVC_PATH, SVC).await?;
-    let (mut open, locked): (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) = svc.call("SearchItems", &(attrs(kind, name),)).await.map_err(e)?;
+    let (mut open, locked): (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) = svc
+        .call("SearchItems", &(attrs(kind, name),))
+        .await
+        .map_err(e)?;
     if open.is_empty() && !locked.is_empty() {
         unlock(&c, locked.clone()).await?;
         open = locked;
     }
-    let Some(item) = open.first().cloned() else { return Ok(None) };
+    let Some(item) = open.first().cloned() else {
+        return Ok(None);
+    };
     let sess = session(&c).await?;
-    let secrets: HashMap<OwnedObjectPath, Secret> = svc.call("GetSecrets", &(vec![item.clone()], sess)).await.map_err(e)?;
-    Ok(secrets.get(&item).map(|s| String::from_utf8_lossy(&s.2).into_owned()))
+    let secrets: HashMap<OwnedObjectPath, Secret> = svc
+        .call("GetSecrets", &(vec![item.clone()], sess))
+        .await
+        .map_err(e)?;
+    Ok(secrets
+        .get(&item)
+        .map(|s| String::from_utf8_lossy(&s.2).into_owned()))
 }
 
 pub async fn delete(kind: &str, name: &str) -> Result<(), String> {
     let c = Connection::session().await.map_err(e)?;
     let svc = proxy(&c, SVC_PATH, SVC).await?;
-    let (open, locked): (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) = svc.call("SearchItems", &(attrs(kind, name),)).await.map_err(e)?;
+    let (open, locked): (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) = svc
+        .call("SearchItems", &(attrs(kind, name),))
+        .await
+        .map_err(e)?;
     for item in open.into_iter().chain(locked) {
         let ip = proxy(&c, item.as_str(), "org.freedesktop.Secret.Item").await?;
         let prompt: OwnedObjectPath = ip.call("Delete", &()).await.map_err(e)?;

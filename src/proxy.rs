@@ -12,7 +12,7 @@ use crate::linux::*;
 #[cfg(feature = "gui")]
 use crate::settings::Settings;
 #[cfg(feature = "gui")]
-use crate::theme::{self, pal, Kind};
+use crate::theme::{self, Kind, pal};
 #[cfg(feature = "gui")]
 use eframe::egui::{self, RichText, Ui};
 use serde::{Deserialize, Serialize};
@@ -25,7 +25,16 @@ use std::sync::mpsc::Receiver;
 const ENV_FILE: &str = "90-systemmonitor-proxy.conf";
 const BLOCK_BEGIN: &str = "# BEGIN SystemMonitor proxy";
 const BLOCK_END: &str = "# END SystemMonitor proxy";
-const ENV_KEYS: [&str; 8] = ["http_proxy", "https_proxy", "all_proxy", "no_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"];
+const ENV_KEYS: [&str; 8] = [
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+];
 const GNOME_KEYS: [(&str, &str); 14] = [
     ("org.gnome.system.proxy", "mode"),
     ("org.gnome.system.proxy", "ignore-hosts"),
@@ -85,7 +94,12 @@ pub struct Slot {
 
 impl Slot {
     fn new(scheme: Scheme) -> Self {
-        Self { enabled: false, scheme, host: String::new(), port: String::new() }
+        Self {
+            enabled: false,
+            scheme,
+            host: String::new(),
+            port: String::new(),
+        }
     }
 }
 
@@ -110,7 +124,16 @@ pub struct ProxyProfile {
 
 impl ProxyProfile {
     fn builtin(name: &str, kind: ProfileKind) -> Self {
-        Self { name: name.into(), kind, http: Slot::new(Scheme::Http), https: Slot::new(Scheme::Http), all: Slot::new(Scheme::Socks5), no_proxy: "localhost,127.0.0.1,::1".into(), username: String::new(), has_password: false }
+        Self {
+            name: name.into(),
+            kind,
+            http: Slot::new(Scheme::Http),
+            https: Slot::new(Scheme::Http),
+            all: Slot::new(Scheme::Socks5),
+            no_proxy: "localhost,127.0.0.1,::1".into(),
+            username: String::new(),
+            has_password: false,
+        }
     }
     fn custom(name: &str) -> Self {
         Self::builtin(name, ProfileKind::Custom)
@@ -127,7 +150,12 @@ pub struct Targets {
 
 impl Default for Targets {
     fn default() -> Self {
-        Self { desktop: true, user_env: true, system: false, embed_credentials: false }
+        Self {
+            desktop: true,
+            user_env: true,
+            system: false,
+            embed_credentials: false,
+        }
     }
 }
 
@@ -139,7 +167,12 @@ struct Store {
     targets: Targets,
 }
 
-const STORE_SPEC: crate::store::Spec<Store> = crate::store::Spec { file: "proxy-profiles.json", version: 1, migrate: crate::store::no_migration, validate: validate_store };
+const STORE_SPEC: crate::store::Spec<Store> = crate::store::Spec {
+    file: "proxy-profiles.json",
+    version: 1,
+    migrate: crate::store::no_migration,
+    validate: validate_store,
+};
 
 /// Drop profiles that would be rejected by `validate` (hand-edited or damaged files must not reach the system).
 fn validate_store(s: &mut Store) -> Vec<String> {
@@ -176,13 +209,20 @@ pub fn validate(p: &ProxyProfile) -> Result<(), String> {
         return Err("Profile name must be 1-48 printable characters".into());
     }
     let mut any = false;
-    for (label, s) in [("HTTP", &p.http), ("HTTPS", &p.https), ("ALL_PROXY", &p.all)] {
+    for (label, s) in [
+        ("HTTP", &p.http),
+        ("HTTPS", &p.https),
+        ("ALL_PROXY", &p.all),
+    ] {
         if !s.enabled {
             continue;
         }
         any = true;
         if !valid_host(s.host.trim()) {
-            return Err(format!("{label}: '{}' is not a valid host name or IP address", s.host.trim()));
+            return Err(format!(
+                "{label}: '{}' is not a valid host name or IP address",
+                s.host.trim()
+            ));
         }
         if parse_port(&s.port).is_none() {
             return Err(format!("{label}: port must be between 1 and 65535"));
@@ -191,12 +231,19 @@ pub fn validate(p: &ProxyProfile) -> Result<(), String> {
     if !any {
         return Err("Enable at least one proxy entry".into());
     }
-    for e in p.no_proxy.split(',').map(str::trim).filter(|e| !e.is_empty()) {
+    for e in p
+        .no_proxy
+        .split(',')
+        .map(str::trim)
+        .filter(|e| !e.is_empty())
+    {
         if !valid_bypass(e) {
             return Err(format!("Bypass entry '{e}' contains invalid characters"));
         }
     }
-    if !p.username.is_empty() && (p.username.chars().any(|c| c.is_control()) || p.username.len() > 128) {
+    if !p.username.is_empty()
+        && (p.username.chars().any(|c| c.is_control()) || p.username.len() > 128)
+    {
         return Err("Invalid user name".into());
     }
     Ok(())
@@ -213,21 +260,49 @@ fn ep(s: &Slot) -> Option<Ep> {
     if !s.enabled {
         return None;
     }
-    Some(Ep { scheme: s.scheme, host: s.host.trim().to_string(), port: parse_port(&s.port)? })
+    Some(Ep {
+        scheme: s.scheme,
+        host: s.host.trim().to_string(),
+        port: parse_port(&s.port)?,
+    })
 }
 
 pub(crate) fn pct_encode(s: &str) -> String {
-    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
 }
 
 fn url(e: &Ep, creds: Option<(&str, &str)>) -> String {
-    let host = if e.host.contains(':') { format!("[{}]", e.host) } else { e.host.clone() };
-    let auth = creds.map(|(u, p)| if p.is_empty() { format!("{}@", pct_encode(u)) } else { format!("{}:{}@", pct_encode(u), pct_encode(p)) }).unwrap_or_default();
+    let host = if e.host.contains(':') {
+        format!("[{}]", e.host)
+    } else {
+        e.host.clone()
+    };
+    let auth = creds
+        .map(|(u, p)| {
+            if p.is_empty() {
+                format!("{}@", pct_encode(u))
+            } else {
+                format!("{}:{}@", pct_encode(u), pct_encode(p))
+            }
+        })
+        .unwrap_or_default();
     format!("{}://{auth}{host}:{}", e.scheme.url(), e.port)
 }
 
 fn no_proxy_list(p: &ProxyProfile) -> Vec<String> {
-    p.no_proxy.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+    p.no_proxy
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
 /// Environment variables for a profile (lower and upper case, as tools differ).
@@ -264,7 +339,10 @@ struct DesktopMap {
 
 fn desktop_map(p: &ProxyProfile) -> DesktopMap {
     let (mut http, mut https, mut socks) = (ep(&p.http), ep(&p.https), None);
-    for e in [ep(&p.http), ep(&p.https), ep(&p.all)].into_iter().flatten() {
+    for e in [ep(&p.http), ep(&p.https), ep(&p.all)]
+        .into_iter()
+        .flatten()
+    {
         if e.scheme.is_socks() && socks.is_none() {
             socks = Some(e);
         }
@@ -348,14 +426,24 @@ fn ini_set(content: &str, section: &str, kv: &[(&str, Option<String>)]) -> Strin
             lines.len() - 1
         }
     };
-    let end = lines.iter().enumerate().skip(start + 1).find(|(_, l)| l.trim().starts_with('[')).map(|(i, _)| i).unwrap_or(lines.len());
+    let end = lines
+        .iter()
+        .enumerate()
+        .skip(start + 1)
+        .find(|(_, l)| l.trim().starts_with('['))
+        .map(|(i, _)| i)
+        .unwrap_or(lines.len());
     let mut body: Vec<String> = lines[start + 1..end].to_vec();
     let mut trailing = vec![];
     while body.last().map(|l| l.trim().is_empty()).unwrap_or(false) {
         trailing.push(body.pop().unwrap());
     }
     for (k, v) in kv {
-        body.retain(|l| l.split_once('=').map(|(a, _)| a.trim() != *k).unwrap_or(true));
+        body.retain(|l| {
+            l.split_once('=')
+                .map(|(a, _)| a.trim() != *k)
+                .unwrap_or(true)
+        });
         if let Some(v) = v {
             body.push(format!("{k}={v}"));
         }
@@ -374,28 +462,62 @@ pub fn detect() -> Detected {
             d.process_env.push((k.to_string(), mask(&v)));
         }
     }
-    d.user_env_file = fs::read_to_string(env_d_file()).ok().map(|s| s.lines().map(mask).collect::<Vec<_>>().join("\n"));
+    d.user_env_file = fs::read_to_string(env_d_file())
+        .ok()
+        .map(|s| s.lines().map(mask).collect::<Vec<_>>().join("\n"));
     if let Ok(rd) = fs::read_dir(config_home().join("environment.d")) {
         for e in rd.flatten() {
             if e.file_name().to_string_lossy() == ENV_FILE {
                 continue;
             }
             for l in fs::read_to_string(e.path()).unwrap_or_default().lines() {
-                if ENV_KEYS.iter().any(|k| l.trim_start().starts_with(&format!("{k}="))) {
-                    d.other_env_d.push((e.file_name().to_string_lossy().into_owned(), mask(l.trim())));
+                if ENV_KEYS
+                    .iter()
+                    .any(|k| l.trim_start().starts_with(&format!("{k}=")))
+                {
+                    d.other_env_d
+                        .push((e.file_name().to_string_lossy().into_owned(), mask(l.trim())));
                 }
             }
         }
     }
-    for l in fs::read_to_string("/etc/environment").unwrap_or_default().lines() {
-        if ENV_KEYS.iter().any(|k| l.trim_start().starts_with(&format!("{k}="))) {
+    for l in fs::read_to_string("/etc/environment")
+        .unwrap_or_default()
+        .lines()
+    {
+        if ENV_KEYS
+            .iter()
+            .any(|k| l.trim_start().starts_with(&format!("{k}=")))
+        {
             d.etc_env.push(mask(l.trim()));
         }
     }
     if which("gsettings").is_some() {
         match gsettings(&["get", "org.gnome.system.proxy", "mode"]) {
             Ok(_) => {
-                d.gnome = Some(GNOME_KEYS.iter().filter(|(_, k)| !matches!(*k, "ftp" | "use-same-proxy")).filter_map(|(s, k)| gsettings(&["get", s, k]).ok().map(|v| ({ let sub = s.trim_start_matches("org.gnome.system.proxy").trim_start_matches('.'); if sub.is_empty() { k.to_string() } else { format!("{sub}.{k}") } }, v))).collect())
+                d.gnome = Some(
+                    GNOME_KEYS
+                        .iter()
+                        .filter(|(_, k)| !matches!(*k, "ftp" | "use-same-proxy"))
+                        .filter_map(|(s, k)| {
+                            gsettings(&["get", s, k]).ok().map(|v| {
+                                (
+                                    {
+                                        let sub = s
+                                            .trim_start_matches("org.gnome.system.proxy")
+                                            .trim_start_matches('.');
+                                        if sub.is_empty() {
+                                            k.to_string()
+                                        } else {
+                                            format!("{sub}.{k}")
+                                        }
+                                    },
+                                    v,
+                                )
+                            })
+                        })
+                        .collect(),
+                )
             }
             Err(e) => d.gnome_error = Some(e),
         }
@@ -405,7 +527,10 @@ pub fn detect() -> Detected {
         d.kde = Some(kv.into_iter().map(|(k, v)| (k, mask(&v))).collect());
     }
     let home = home();
-    let grep = |path: std::path::PathBuf, needles: &[&str], label: &str, out: &mut Vec<(String, String)>| {
+    let grep = |path: std::path::PathBuf,
+                needles: &[&str],
+                label: &str,
+                out: &mut Vec<(String, String)>| {
         for l in fs::read_to_string(&path).unwrap_or_default().lines() {
             let t = l.trim();
             if !t.starts_with('#') && needles.iter().any(|n| t.to_lowercase().contains(n)) {
@@ -413,14 +538,39 @@ pub fn detect() -> Detected {
             }
         }
     };
-    grep(home.join(".gitconfig"), &["proxy ="], "git", &mut d.app_specific);
+    grep(
+        home.join(".gitconfig"),
+        &["proxy ="],
+        "git",
+        &mut d.app_specific,
+    );
     grep(home.join(".npmrc"), &["proxy="], "npm", &mut d.app_specific);
-    grep(home.join(".curlrc"), &["proxy"], "curl", &mut d.app_specific);
-    grep(home.join(".wgetrc"), &["_proxy"], "wget", &mut d.app_specific);
-    grep(home.join(".docker/config.json"), &["httpproxy", "httpsproxy"], "docker", &mut d.app_specific);
+    grep(
+        home.join(".curlrc"),
+        &["proxy"],
+        "curl",
+        &mut d.app_specific,
+    );
+    grep(
+        home.join(".wgetrc"),
+        &["_proxy"],
+        "wget",
+        &mut d.app_specific,
+    );
+    grep(
+        home.join(".docker/config.json"),
+        &["httpproxy", "httpsproxy"],
+        "docker",
+        &mut d.app_specific,
+    );
     if let Ok(rd) = fs::read_dir("/etc/apt/apt.conf.d") {
         for e in rd.flatten() {
-            grep(e.path(), &["acquire::http::proxy", "acquire::https::proxy"], "apt", &mut d.app_specific);
+            grep(
+                e.path(),
+                &["acquire::http::proxy", "acquire::https::proxy"],
+                "apt",
+                &mut d.app_specific,
+            );
         }
     }
     if let Ok(rd) = fs::read_dir("/etc/profile.d") {
@@ -428,7 +578,12 @@ pub fn detect() -> Detected {
             grep(e.path(), &["_proxy="], "profile.d", &mut d.app_specific);
         }
     }
-    grep("/etc/dnf/dnf.conf".into(), &["proxy="], "dnf", &mut d.app_specific);
+    grep(
+        "/etc/dnf/dnf.conf".into(),
+        &["proxy="],
+        "dnf",
+        &mut d.app_specific,
+    );
     d
 }
 
@@ -452,16 +607,36 @@ fn etc_block_text() -> Option<String> {
 }
 
 fn make_backup(label: &str, file_stem: Option<&str>) -> Result<String, String> {
-    let mut b = Backup { label: label.into(), ts: now_secs(), ..Default::default() };
-    if which("gsettings").is_some() && gsettings(&["get", "org.gnome.system.proxy", "mode"]).is_ok() {
-        b.gnome = Some(GNOME_KEYS.iter().filter_map(|(s, k)| gsettings(&["get", s, k]).ok().map(|v| (s.to_string(), k.to_string(), v))).collect());
+    let mut b = Backup {
+        label: label.into(),
+        ts: now_secs(),
+        ..Default::default()
+    };
+    if which("gsettings").is_some() && gsettings(&["get", "org.gnome.system.proxy", "mode"]).is_ok()
+    {
+        b.gnome = Some(
+            GNOME_KEYS
+                .iter()
+                .filter_map(|(s, k)| {
+                    gsettings(&["get", s, k])
+                        .ok()
+                        .map(|v| (s.to_string(), k.to_string(), v))
+                })
+                .collect(),
+        );
     }
     b.kde = fs::read_to_string(kioslaverc()).ok();
     b.user_env = fs::read_to_string(env_d_file()).ok();
     b.etc_block = etc_block_text();
-    let stem = file_stem.map(String::from).unwrap_or_else(|| format!("{}", now_millis()));
+    let stem = file_stem
+        .map(String::from)
+        .unwrap_or_else(|| format!("{}", now_millis()));
     let path = backup_dir("proxy").join(format!("{stem}.json"));
-    write_atomic(&path, &serde_json::to_string_pretty(&b).map_err(|e| e.to_string())?, 0o600)?;
+    write_atomic(
+        &path,
+        &serde_json::to_string_pretty(&b).map_err(|e| e.to_string())?,
+        0o600,
+    )?;
     Ok(stem)
 }
 
@@ -473,7 +648,8 @@ pub fn ensure_original() {
 }
 
 fn restore_backup(path: &std::path::Path, desktop_only: bool, sys: bool) -> Result<String, String> {
-    let b: Backup = serde_json::from_str(&fs::read_to_string(path).map_err(|e| e.to_string())?).map_err(|e| format!("corrupt backup: {e}"))?;
+    let b: Backup = serde_json::from_str(&fs::read_to_string(path).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("corrupt backup: {e}"))?;
     let mut done = vec![];
     if let Some(g) = &b.gnome {
         for (s, k, v) in g {
@@ -509,20 +685,50 @@ fn restore_backup(path: &std::path::Path, desktop_only: bool, sys: bool) -> Resu
 
 /// Proxy variables new login sessions receive from SystemMonitor (empty when the proxy is disabled).
 pub fn session_env() -> Vec<(String, String)> {
-    fs::read_to_string(env_d_file()).map(|c| env_vars_from_file(&c.lines().filter(|l| !l.starts_with('#')).collect::<Vec<_>>().join("\n"))).unwrap_or_default()
+    fs::read_to_string(env_d_file())
+        .map(|c| {
+            env_vars_from_file(
+                &c.lines()
+                    .filter(|l| !l.starts_with('#'))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
+        })
+        .unwrap_or_default()
 }
 
 fn env_vars_from_file(c: &str) -> Vec<(String, String)> {
-    c.lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).collect()
+    c.lines()
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+        .collect()
 }
 
 fn sync_systemd_env(vars: &[(String, String)]) {
     if which("systemctl").is_none() {
         return;
     }
-    let _ = run("systemctl", &["--user", "unset-environment", "http_proxy", "https_proxy", "all_proxy", "no_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"]);
+    let _ = run(
+        "systemctl",
+        &[
+            "--user",
+            "unset-environment",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+            "no_proxy",
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "NO_PROXY",
+        ],
+    );
     if !vars.is_empty() {
-        let kv: Vec<String> = vars.iter().filter(|(k, _)| ENV_KEYS.contains(&k.as_str())).map(|(k, v)| format!("{k}={v}")).collect();
+        let kv: Vec<String> = vars
+            .iter()
+            .filter(|(k, _)| ENV_KEYS.contains(&k.as_str()))
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect();
         let mut args = vec!["--user", "set-environment"];
         args.extend(kv.iter().map(String::as_str));
         let _ = run("systemctl", &args);
@@ -533,7 +739,14 @@ fn notify_kde() {
     // Ask running KIO slaves to re-read kioslaverc.
     let _ = block_on(async {
         let c = zbus::Connection::session().await?;
-        c.emit_signal(None::<&str>, "/KIO/Scheduler", "org.kde.KIO.Scheduler", "reparseSlaveConfiguration", &("",)).await
+        c.emit_signal(
+            None::<&str>,
+            "/KIO/Scheduler",
+            "org.kde.KIO.Scheduler",
+            "reparseSlaveConfiguration",
+            &("",),
+        )
+        .await
     });
 }
 
@@ -542,12 +755,19 @@ fn helper_etc_environment(block_body: &str) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let staged = app_dir().join("staging-etc-environment");
     write_atomic(&staged, block_body, 0o600)?;
-    let out = std::process::Command::new("pkexec").arg(&exe).arg("--helper-etc-environment").arg(&staged).output().map_err(|e| format!("pkexec: {e}"))?;
+    let out = std::process::Command::new("pkexec")
+        .arg(&exe)
+        .arg("--helper-etc-environment")
+        .arg(&staged)
+        .output()
+        .map_err(|e| format!("pkexec: {e}"))?;
     let _ = fs::remove_file(&staged);
     match out.status.code() {
         Some(0) => Ok(()),
         Some(126) => Err("Authentication was cancelled or not authorized".into()),
-        Some(127) => Err("PolicyKit could not authenticate (no authentication agent running?)".into()),
+        Some(127) => {
+            Err("PolicyKit could not authenticate (no authentication agent running?)".into())
+        }
         _ => Err(String::from_utf8_lossy(&out.stderr).trim().to_string()),
     }
 }
@@ -571,7 +791,10 @@ pub fn helper_main(staged: &str) -> i32 {
             return 2;
         }
     };
-    if let Some(uid) = std::env::var("PKEXEC_UID").ok().and_then(|u| u.parse::<u32>().ok()) {
+    if let Some(uid) = std::env::var("PKEXEC_UID")
+        .ok()
+        .and_then(|u| u.parse::<u32>().ok())
+    {
         if md.uid() != uid {
             eprintln!("staged file is not owned by the invoking user");
             return 2;
@@ -588,7 +811,12 @@ pub fn helper_main(staged: &str) -> i32 {
             eprintln!("invalid line");
             return 2;
         };
-        if !ENV_KEYS.contains(&k) || v.len() > 1024 || !v.chars().all(|c| c.is_ascii_alphanumeric() || ":/.,*_-[]%@+".contains(c)) {
+        if !ENV_KEYS.contains(&k)
+            || v.len() > 1024
+            || !v
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || ":/.,*_-[]%@+".contains(c))
+        {
             eprintln!("rejected line for {k}");
             return 2;
         }
@@ -650,27 +878,46 @@ impl GnomeProbe {
 }
 
 fn dconf_module_installed() -> bool {
-    ["/usr/lib64/gio/modules", "/usr/lib/gio/modules", "/usr/lib/x86_64-linux-gnu/gio/modules", "/usr/lib/aarch64-linux-gnu/gio/modules", "/usr/lib/arm-linux-gnueabihf/gio/modules"].iter().any(|d| std::path::Path::new(d).join("libdconfsettings.so").exists())
+    [
+        "/usr/lib64/gio/modules",
+        "/usr/lib/gio/modules",
+        "/usr/lib/x86_64-linux-gnu/gio/modules",
+        "/usr/lib/aarch64-linux-gnu/gio/modules",
+        "/usr/lib/arm-linux-gnueabihf/gio/modules",
+    ]
+    .iter()
+    .any(|d| std::path::Path::new(d).join("libdconfsettings.so").exists())
 }
 
 pub fn gnome_probe(desktop: &Desktop) -> GnomeProbe {
     let mut g = GnomeProbe {
-        gnome_session: desktop.gnome_like || std::env::var("XDG_SESSION_DESKTOP").map(|v| v.to_lowercase().contains("gnome")).unwrap_or(false) || std::env::var_os("GNOME_DESKTOP_SESSION_ID").is_some(),
+        gnome_session: desktop.gnome_like
+            || std::env::var("XDG_SESSION_DESKTOP")
+                .map(|v| v.to_lowercase().contains("gnome"))
+                .unwrap_or(false)
+            || std::env::var_os("GNOME_DESKTOP_SESSION_ID").is_some(),
         gsettings: which("gsettings").is_some(),
         backend: std::env::var("GSETTINGS_BACKEND").unwrap_or_else(|_| "dconf".into()),
         dconf_module: dconf_module_installed(),
         ..Default::default()
     };
     if !g.gsettings {
-        g.problems.push("gsettings is not installed (package: glib2 / libglib2.0-bin)".into());
+        g.problems
+            .push("gsettings is not installed (package: glib2 / libglib2.0-bin)".into());
         return g;
     }
-    g.schema = gsettings(&["list-schemas"]).map(|l| l.lines().any(|x| x.trim() == "org.gnome.system.proxy")).unwrap_or(false);
+    g.schema = gsettings(&["list-schemas"])
+        .map(|l| l.lines().any(|x| x.trim() == "org.gnome.system.proxy"))
+        .unwrap_or(false);
     if !g.schema {
-        g.problems.push("schema org.gnome.system.proxy is missing (package: gsettings-desktop-schemas)".into());
+        g.problems.push(
+            "schema org.gnome.system.proxy is missing (package: gsettings-desktop-schemas)".into(),
+        );
     }
     if g.backend == "memory" {
-        g.problems.push("GSETTINGS_BACKEND=memory: settings would be discarded when the command exits".into());
+        g.problems.push(
+            "GSETTINGS_BACKEND=memory: settings would be discarded when the command exits".into(),
+        );
     } else if !g.dconf_module {
         g.problems.push("the dconf GSettings backend is not installed, so gsettings would use a throw-away memory backend (package: dconf / dconf-gsettings-backend)".into());
     }
@@ -678,7 +925,12 @@ pub fn gnome_probe(desktop: &Desktop) -> GnomeProbe {
 }
 
 fn gv_norm(v: &str) -> String {
-    v.trim().replace("@as ", "").replace("uint32 ", "").replace(", ", ",").replace(" ]", "]").replace("[ ", "[")
+    v.trim()
+        .replace("@as ", "")
+        .replace("uint32 ", "")
+        .replace(", ", ",")
+        .replace(" ]", "]")
+        .replace("[ ", "[")
 }
 
 /// Write the profile into GSettings, verify every key by reading it back (each `gsettings` call is a
@@ -691,7 +943,11 @@ fn apply_gnome(p: &ProxyProfile, username: &str) -> Result<(), String> {
         want.push((S, "mode", "'none'".into()));
     } else {
         let m = desktop_map(p);
-        for (schema, e) in [("org.gnome.system.proxy.http", &m.http), ("org.gnome.system.proxy.https", &m.https), ("org.gnome.system.proxy.socks", &m.socks)] {
+        for (schema, e) in [
+            ("org.gnome.system.proxy.http", &m.http),
+            ("org.gnome.system.proxy.https", &m.https),
+            ("org.gnome.system.proxy.socks", &m.socks),
+        ] {
             match e {
                 Some(e) => {
                     want.push((schema, "host", format!("'{}'", e.host)));
@@ -703,18 +959,37 @@ fn apply_gnome(p: &ProxyProfile, username: &str) -> Result<(), String> {
                 }
             }
         }
-        let hosts = no_proxy_list(p).iter().map(|h| format!("'{h}'")).collect::<Vec<_>>().join(", ");
+        let hosts = no_proxy_list(p)
+            .iter()
+            .map(|h| format!("'{h}'"))
+            .collect::<Vec<_>>()
+            .join(", ");
         want.push((S, "ignore-hosts", format!("[{hosts}]")));
         if !username.is_empty() && m.http.is_some() {
-            want.push(("org.gnome.system.proxy.http", "use-authentication", "true".into()));
-            want.push(("org.gnome.system.proxy.http", "authentication-user", format!("'{}'", username.replace('\'', ""))));
+            want.push((
+                "org.gnome.system.proxy.http",
+                "use-authentication",
+                "true".into(),
+            ));
+            want.push((
+                "org.gnome.system.proxy.http",
+                "authentication-user",
+                format!("'{}'", username.replace('\'', "")),
+            ));
         } else {
-            want.push(("org.gnome.system.proxy.http", "use-authentication", "false".into()));
+            want.push((
+                "org.gnome.system.proxy.http",
+                "use-authentication",
+                "false".into(),
+            ));
         }
         want.push((S, "mode", "'manual'".into()));
     }
     // previous values, for rollback
-    let before: Vec<(&str, &str, String)> = want.iter().map(|(s, k, _)| (*s, *k, gsettings(&["get", s, k]).unwrap_or_default())).collect();
+    let before: Vec<(&str, &str, String)> = want
+        .iter()
+        .map(|(s, k, _)| (*s, *k, gsettings(&["get", s, k]).unwrap_or_default()))
+        .collect();
     let rollback = |why: String| -> String {
         let mut failed = vec![];
         for (s, k, v) in before.iter().rev() {
@@ -722,7 +997,11 @@ fn apply_gnome(p: &ProxyProfile, username: &str) -> Result<(), String> {
                 failed.push(format!("{s} {k}"));
             }
         }
-        if failed.is_empty() { format!("{why}; previous GNOME settings were restored") } else { format!("{why}; rollback also failed for: {}", failed.join(", ")) }
+        if failed.is_empty() {
+            format!("{why}; previous GNOME settings were restored")
+        } else {
+            format!("{why}; rollback also failed for: {}", failed.join(", "))
+        }
     };
     for (s, k, v) in &want {
         if let Err(e) = gset(s, k, v) {
@@ -732,7 +1011,11 @@ fn apply_gnome(p: &ProxyProfile, username: &str) -> Result<(), String> {
     for (s, k, v) in &want {
         match gsettings(&["get", s, k]) {
             Ok(got) if gv_norm(&got) == gv_norm(v) => {}
-            Ok(got) => return Err(rollback(format!("{s} {k} reads back as {got}, expected {v}: the GSettings backend (dconf) is not persisting changes in this session"))),
+            Ok(got) => {
+                return Err(rollback(format!(
+                    "{s} {k} reads back as {got}, expected {v}: the GSettings backend (dconf) is not persisting changes in this session"
+                )));
+            }
             Err(e) => return Err(rollback(format!("cannot read back {s} {k}: {e}"))),
         }
     }
@@ -745,26 +1028,58 @@ fn apply_kde(p: &ProxyProfile) -> Result<(), String> {
         vec![("ProxyType", Some("0".into()))]
     } else {
         let m = desktop_map(p);
-        let f = |e: &Option<Ep>, socks: bool| e.as_ref().map(|e| format!("{}://{}:{}", if socks { "socks" } else { "http" }, e.host, e.port));
-        vec![("ProxyType", Some("1".into())), ("httpProxy", f(&m.http, false)), ("httpsProxy", f(&m.https, false)), ("socksProxy", f(&m.socks, true)), ("NoProxyFor", Some(no_proxy_list(p).join(",")))]
+        let f = |e: &Option<Ep>, socks: bool| {
+            e.as_ref().map(|e| {
+                format!(
+                    "{}://{}:{}",
+                    if socks { "socks" } else { "http" },
+                    e.host,
+                    e.port
+                )
+            })
+        };
+        vec![
+            ("ProxyType", Some("1".into())),
+            ("httpProxy", f(&m.http, false)),
+            ("httpsProxy", f(&m.https, false)),
+            ("socksProxy", f(&m.socks, true)),
+            ("NoProxyFor", Some(no_proxy_list(p).join(","))),
+        ]
     };
     write_atomic(&kioslaverc(), &ini_set(&cur, "Proxy Settings", &kv), 0o600)?;
     notify_kde();
     Ok(())
 }
 
-pub fn apply(p: &ProxyProfile, t: Targets, password: Option<String>, services: &Services, desktop: &Desktop) -> Result<String, String> {
+pub fn apply(
+    p: &ProxyProfile,
+    t: Targets,
+    password: Option<String>,
+    services: &Services,
+    desktop: &Desktop,
+) -> Result<String, String> {
     validate(p)?;
     make_backup(&format!("Before applying '{}'", p.name), None)?;
     let mut done = vec![];
     let mut warns = vec![];
     let creds_ok = t.embed_credentials && !p.username.is_empty();
-    let creds = if creds_ok { Some((p.username.as_str(), password.as_deref().unwrap_or(""))) } else { None };
+    let creds = if creds_ok {
+        Some((p.username.as_str(), password.as_deref().unwrap_or("")))
+    } else {
+        None
+    };
     if t.desktop {
         let probe = gnome_probe(desktop);
         let gnome_ok = services.gsettings && probe.usable();
-        if services.gsettings && !probe.usable() && !probe.problems.is_empty() && (probe.gnome_session || !(desktop.kde || kioslaverc().exists())) {
-            warns.push(format!("GNOME/GTK settings not applied: {}", probe.problems.join("; ")));
+        if services.gsettings
+            && !probe.usable()
+            && !probe.problems.is_empty()
+            && (probe.gnome_session || !(desktop.kde || kioslaverc().exists()))
+        {
+            warns.push(format!(
+                "GNOME/GTK settings not applied: {}",
+                probe.problems.join("; ")
+            ));
         }
         let kde_ok = desktop.kde || kioslaverc().exists();
         if p.kind == ProfileKind::System {
@@ -794,19 +1109,32 @@ pub fn apply(p: &ProxyProfile, t: Targets, password: Option<String>, services: &
                 done.push("KDE settings".into());
             }
             if !gnome_done && !kde_ok {
-                warns.push("no supported desktop proxy backend found (GNOME gsettings or KDE)".into());
+                warns.push(
+                    "no supported desktop proxy backend found (GNOME gsettings or KDE)".into(),
+                );
             }
         }
     }
     if t.user_env {
-        let vars = if p.kind == ProfileKind::System { vec![] } else { env_vars(p, creds) };
+        let vars = if p.kind == ProfileKind::System {
+            vec![]
+        } else {
+            env_vars(p, creds)
+        };
         let file = env_d_file();
         if vars.is_empty() {
             let _ = fs::remove_file(&file);
         } else {
             let mode = if creds.is_some() { 0o600 } else { 0o644 };
             let body: String = vars.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
-            write_atomic(&file, &format!("# Managed by SystemMonitor profile '{}'\n{body}", p.name.replace('\n', " ")), mode)?;
+            write_atomic(
+                &file,
+                &format!(
+                    "# Managed by SystemMonitor profile '{}'\n{body}",
+                    p.name.replace('\n', " ")
+                ),
+                mode,
+            )?;
         }
         // shell snippets (bash/zsh `proxy.env`, fish `proxy.fish`): written or removed together with the session file
         crate::shellenv::write_env_files(&crate::shellenv::Dirs::current(), &vars)?;
@@ -816,10 +1144,16 @@ pub fn apply(p: &ProxyProfile, t: Targets, password: Option<String>, services: &
     }
     if t.system {
         if !services.pkexec {
-            return Err("System-wide changes need PolicyKit (pkexec), which is not installed".into());
+            return Err(
+                "System-wide changes need PolicyKit (pkexec), which is not installed".into(),
+            );
         }
         // never write credentials to a world-readable file
-        let vars = if p.kind == ProfileKind::System || p.kind == ProfileKind::Direct { vec![] } else { env_vars(p, None) };
+        let vars = if p.kind == ProfileKind::System || p.kind == ProfileKind::Direct {
+            vec![]
+        } else {
+            env_vars(p, None)
+        };
         let body: String = vars.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
         helper_etc_environment(&body)?;
         done.push("system-wide /etc/environment (next login)".into());
@@ -828,7 +1162,11 @@ pub fn apply(p: &ProxyProfile, t: Targets, password: Option<String>, services: &
         }
     }
     if done.is_empty() {
-        return Err(if warns.is_empty() { "No apply target selected".into() } else { format!("Nothing was applied: {}", warns.join("; ")) });
+        return Err(if warns.is_empty() {
+            "No apply target selected".into()
+        } else {
+            format!("Nothing was applied: {}", warns.join("; "))
+        });
     }
     let mut msg = format!("Applied '{}': {}.", p.name, done.join("; "));
     if !warns.is_empty() {
@@ -839,9 +1177,14 @@ pub fn apply(p: &ProxyProfile, t: Targets, password: Option<String>, services: &
 
 pub fn test_endpoint(host: &str, port: u16) -> Result<u128, String> {
     use std::net::ToSocketAddrs;
-    let addr = (host, port).to_socket_addrs().map_err(|e| format!("cannot resolve {host}: {e}"))?.next().ok_or("no address")?;
+    let addr = (host, port)
+        .to_socket_addrs()
+        .map_err(|e| format!("cannot resolve {host}: {e}"))?
+        .next()
+        .ok_or("no address")?;
     let t = std::time::Instant::now();
-    std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_secs(4)).map_err(|e| format!("{addr}: {e}"))?;
+    std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_secs(4))
+        .map_err(|e| format!("{addr}: {e}"))?;
     Ok(t.elapsed().as_millis())
 }
 
@@ -883,7 +1226,10 @@ pub struct ProxyUi {
 
 #[cfg(feature = "gui")]
 fn builtins() -> Vec<ProxyProfile> {
-    vec![ProxyProfile::builtin("System Default", ProfileKind::System), ProxyProfile::builtin("Direct Connection", ProfileKind::Direct)]
+    vec![
+        ProxyProfile::builtin("System Default", ProfileKind::System),
+        ProxyProfile::builtin("Direct Connection", ProfileKind::Direct),
+    ]
 }
 
 #[cfg(feature = "gui")]
@@ -894,15 +1240,42 @@ impl ProxyUi {
         let mut all = builtins();
         all.extend(store.profiles.drain(..));
         store.profiles = all;
-        let selected = store.profiles.iter().position(|p| p.name == settings.active_proxy).unwrap_or(0);
-        let mut s = Self { store, selected, detected: None, rx: vec![], busy: false, password: String::new(), session_pw: HashMap::new(), backups: vec![], confirm_restore: None, confirm_delete: None, error: None, secret_service: false, edit_name: String::new() };
+        let selected = store
+            .profiles
+            .iter()
+            .position(|p| p.name == settings.active_proxy)
+            .unwrap_or(0);
+        let mut s = Self {
+            store,
+            selected,
+            detected: None,
+            rx: vec![],
+            busy: false,
+            password: String::new(),
+            session_pw: HashMap::new(),
+            backups: vec![],
+            confirm_restore: None,
+            confirm_delete: None,
+            error: None,
+            secret_service: false,
+            edit_name: String::new(),
+        };
         s.edit_name = s.store.profiles[s.selected].name.clone();
         s.rescan(ctx);
         s
     }
 
     fn save(&self) {
-        let mut st = Store { profiles: self.store.profiles.iter().filter(|p| p.kind == ProfileKind::Custom).cloned().collect(), targets: self.store.targets };
+        let mut st = Store {
+            profiles: self
+                .store
+                .profiles
+                .iter()
+                .filter(|p| p.kind == ProfileKind::Custom)
+                .cloned()
+                .collect(),
+            targets: self.store.targets,
+        };
         save_store(&st);
         st.profiles.clear();
     }
@@ -985,7 +1358,13 @@ impl ProxyUi {
         }
     }
 
-    fn start_apply(&mut self, ctx: &egui::Context, idx: usize, services: &Services, desktop: &Desktop) {
+    fn start_apply(
+        &mut self,
+        ctx: &egui::Context,
+        idx: usize,
+        services: &Services,
+        desktop: &Desktop,
+    ) {
         let p = self.store.profiles[idx].clone();
         if let Err(e) = validate(&p) {
             self.error = Some(e);
@@ -1000,7 +1379,9 @@ impl ProxyUi {
         std::thread::spawn(move || {
             let mut pw = sess;
             if t.embed_credentials && pw.is_none() && p.has_password {
-                pw = block_on(crate::secrets::lookup("proxy", &p.name)).ok().flatten();
+                pw = block_on(crate::secrets::lookup("proxy", &p.name))
+                    .ok()
+                    .flatten();
             }
             let name = p.name.clone();
             let _ = tx.send(Msg::Applied(name, apply(&p, t, pw, &services, &desktop)));
@@ -1009,16 +1390,28 @@ impl ProxyUi {
         self.rx.push(rx);
     }
 
-    pub fn quick_switch(&mut self, ui: &mut Ui, settings: &mut Settings, desktop: &Desktop, services: &Services, _n: &mut Notices) {
+    pub fn quick_switch(
+        &mut self,
+        ui: &mut Ui,
+        settings: &mut Settings,
+        desktop: &Desktop,
+        services: &Services,
+        _n: &mut Notices,
+    ) {
         let mut pick = None;
         ui.add_enabled_ui(!self.busy, |ui| {
-            egui::ComboBox::from_id_salt("quick_proxy").selected_text(format!("Proxy: {}", settings.active_proxy)).show_ui(ui, |ui| {
-                for (i, p) in self.store.profiles.iter().enumerate() {
-                    if ui.selectable_label(p.name == settings.active_proxy, &p.name).clicked() {
-                        pick = Some(i);
+            egui::ComboBox::from_id_salt("quick_proxy")
+                .selected_text(format!("Proxy: {}", settings.active_proxy))
+                .show_ui(ui, |ui| {
+                    for (i, p) in self.store.profiles.iter().enumerate() {
+                        if ui
+                            .selectable_label(p.name == settings.active_proxy, &p.name)
+                            .clicked()
+                        {
+                            pick = Some(i);
+                        }
                     }
-                }
-            });
+                });
         });
         if let Some(i) = pick {
             self.selected = i;
@@ -1028,10 +1421,21 @@ impl ProxyUi {
         }
     }
 
-    pub fn page(&mut self, ui: &mut Ui, settings: &mut Settings, desktop: &Desktop, services: &Services, n: &mut Notices) {
+    pub fn page(
+        &mut self,
+        ui: &mut Ui,
+        settings: &mut Settings,
+        desktop: &Desktop,
+        services: &Services,
+        n: &mut Notices,
+    ) {
         let p = pal(ui);
         let ctx = ui.ctx().clone();
-        theme::page_title(ui, "Proxy Manager", "Detect, edit and switch proxy configuration for each scope");
+        theme::page_title(
+            ui,
+            "Proxy Manager",
+            "Detect, edit and switch proxy configuration for each scope",
+        );
         if let Some(e) = &self.error {
             theme::note(ui, Kind::Error, e);
             ui.add_space(8.0);
@@ -1044,52 +1448,163 @@ impl ProxyUi {
         }
         // ---- scope overview
         let mut rescan = false;
-        theme::container_with(ui, "Configuration scopes", |ui| {
-            rescan = ui.button("Rescan").clicked();
-        }, |ui| {
-            let Some(d) = &self.detected else {
-                ui.spinner();
-                return;
-            };
-            let row = |ui: &mut Ui, name: &str, scope: &str, active: bool, details: String| {
-                ui.horizontal_top(|ui| {
-                    ui.allocate_ui_with_layout(egui::vec2(250.0, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                        ui.set_width(250.0);
-                        ui.label(RichText::new(name).strong());
-                        ui.add(egui::Label::new(RichText::new(scope).small().color(p.text_dim)).wrap());
+        theme::container_with(
+            ui,
+            "Configuration scopes",
+            |ui| {
+                rescan = ui.button("Rescan").clicked();
+            },
+            |ui| {
+                let Some(d) = &self.detected else {
+                    ui.spinner();
+                    return;
+                };
+                let row = |ui: &mut Ui, name: &str, scope: &str, active: bool, details: String| {
+                    ui.horizontal_top(|ui| {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(250.0, 0.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_width(250.0);
+                                ui.label(RichText::new(name).strong());
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(scope).small().color(p.text_dim),
+                                    )
+                                    .wrap(),
+                                );
+                            },
+                        );
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(100.0, 0.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_width(100.0);
+                                theme::status(
+                                    ui,
+                                    if active { Kind::Info } else { Kind::Inactive },
+                                    if active { "Configured" } else { "Not set" },
+                                );
+                            },
+                        );
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(ui.available_width(), 0.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                if details.is_empty() {
+                                    ui.label(RichText::new("—").color(p.text_dim));
+                                } else {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(details).monospace().size(12.0),
+                                        )
+                                        .wrap(),
+                                    );
+                                }
+                            },
+                        );
                     });
-                    ui.allocate_ui_with_layout(egui::vec2(100.0, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                        ui.set_width(100.0);
-                        theme::status(ui, if active { Kind::Info } else { Kind::Inactive }, if active { "Configured" } else { "Not set" });
+                    ui.separator();
+                };
+                {
+                    row(
+                        ui,
+                        "Environment variables",
+                        "This application's process; inherited from your login session",
+                        !d.process_env.is_empty(),
+                        d.process_env
+                            .iter()
+                            .map(|(k, v)| format!("{k}={v}"))
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                    );
+                    let mode = d
+                        .gnome
+                        .as_ref()
+                        .and_then(|g| g.iter().find(|(k, _)| k == "mode").map(|(_, v)| v.clone()));
+                    row(
+                        ui,
+                        "GNOME / GTK desktop",
+                        "Desktop session; honoured by desktop-aware applications",
+                        mode.as_deref().map(|m| m != "'none'").unwrap_or(false),
+                        match (&d.gnome, &d.gnome_error) {
+                            (Some(g), _) => g
+                                .iter()
+                                .filter(|(k, v)| {
+                                    !v.is_empty()
+                                        && v != "''"
+                                        && v != "0"
+                                        && v != "[]"
+                                        && v != "false"
+                                        || k == "mode"
+                                })
+                                .map(|(k, v)| format!("{k} = {v}"))
+                                .collect::<Vec<_>>()
+                                .join("\n"),
+                            (_, Some(e)) => format!("unavailable: {e}"),
+                            _ => "gsettings not installed".into(),
+                        },
+                    );
+                    let ptype = d.kde.as_ref().and_then(|k| {
+                        k.iter()
+                            .find(|(k, _)| k == "ProxyType")
+                            .map(|(_, v)| v.clone())
                     });
-                    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                        if details.is_empty() {
-                            ui.label(RichText::new("—").color(p.text_dim));
-                        } else {
-                            ui.add(egui::Label::new(RichText::new(details).monospace().size(12.0)).wrap());
-                        }
-                    });
-                });
-                ui.separator();
-            };
-            {
-                row(ui, "Environment variables", "This application's process; inherited from your login session", !d.process_env.is_empty(), d.process_env.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("\n"));
-                let mode = d.gnome.as_ref().and_then(|g| g.iter().find(|(k, _)| k == "mode").map(|(_, v)| v.clone()));
-                row(ui, "GNOME / GTK desktop", "Desktop session; honoured by desktop-aware applications", mode.as_deref().map(|m| m != "'none'").unwrap_or(false), match (&d.gnome, &d.gnome_error) {
-                    (Some(g), _) => g.iter().filter(|(k, v)| !v.is_empty() && v != "''" && v != "0" && v != "[]" && v != "false" || k == "mode").map(|(k, v)| format!("{k} = {v}")).collect::<Vec<_>>().join("\n"),
-                    (_, Some(e)) => format!("unavailable: {e}"),
-                    _ => "gsettings not installed".into(),
-                });
-                let ptype = d.kde.as_ref().and_then(|k| k.iter().find(|(k, _)| k == "ProxyType").map(|(_, v)| v.clone()));
-                row(ui, "KDE Plasma", "Desktop session (~/.config/kioslaverc); KDE/KIO applications", matches!(ptype.as_deref(), Some("1") | Some("2") | Some("3") | Some("4")), match &d.kde {
-                    Some(k) => k.iter().map(|(a, b)| format!("{a} = {b}")).collect::<Vec<_>>().join("\n"),
-                    None => "no kioslaverc".into(),
-                });
-                row(ui, "User session environment", "~/.config/environment.d (systemd --user); new processes after login", d.user_env_file.is_some() || !d.other_env_d.is_empty(), [d.user_env_file.clone().unwrap_or_default(), d.other_env_d.iter().map(|(f, l)| format!("{f}: {l}")).collect::<Vec<_>>().join("\n")].join("\n").trim().to_string());
-                row(ui, "System-wide", "/etc/environment; all users, next login", !d.etc_env.is_empty(), d.etc_env.join("\n"));
-                row(ui, "Application-specific", "git, npm, curl, wget, apt, dnf, docker...; detected only, never modified", !d.app_specific.is_empty(), d.app_specific.iter().map(|(a, b)| format!("{a}: {b}")).collect::<Vec<_>>().join("\n"));
-            }
-        });
+                    row(
+                        ui,
+                        "KDE Plasma",
+                        "Desktop session (~/.config/kioslaverc); KDE/KIO applications",
+                        matches!(
+                            ptype.as_deref(),
+                            Some("1") | Some("2") | Some("3") | Some("4")
+                        ),
+                        match &d.kde {
+                            Some(k) => k
+                                .iter()
+                                .map(|(a, b)| format!("{a} = {b}"))
+                                .collect::<Vec<_>>()
+                                .join("\n"),
+                            None => "no kioslaverc".into(),
+                        },
+                    );
+                    row(
+                        ui,
+                        "User session environment",
+                        "~/.config/environment.d (systemd --user); new processes after login",
+                        d.user_env_file.is_some() || !d.other_env_d.is_empty(),
+                        [
+                            d.user_env_file.clone().unwrap_or_default(),
+                            d.other_env_d
+                                .iter()
+                                .map(|(f, l)| format!("{f}: {l}"))
+                                .collect::<Vec<_>>()
+                                .join("\n"),
+                        ]
+                        .join("\n")
+                        .trim()
+                        .to_string(),
+                    );
+                    row(
+                        ui,
+                        "System-wide",
+                        "/etc/environment; all users, next login",
+                        !d.etc_env.is_empty(),
+                        d.etc_env.join("\n"),
+                    );
+                    row(
+                        ui,
+                        "Application-specific",
+                        "git, npm, curl, wget, apt, dnf, docker...; detected only, never modified",
+                        !d.app_specific.is_empty(),
+                        d.app_specific
+                            .iter()
+                            .map(|(a, b)| format!("{a}: {b}"))
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                    );
+                }
+            },
+        );
         if rescan {
             self.rescan(&ctx);
         }
@@ -1103,7 +1618,11 @@ impl ProxyUi {
             ui.horizontal_wrapped(|ui| {
                 for (i, pr) in self.store.profiles.iter().enumerate() {
                     let active = pr.name == settings.active_proxy;
-                    let label = if active { format!("{}  (active)", pr.name) } else { pr.name.clone() };
+                    let label = if active {
+                        format!("{}  (active)", pr.name)
+                    } else {
+                        pr.name.clone()
+                    };
                     if ui.selectable_label(self.selected == i, label).clicked() {
                         self.selected = i;
                         self.edit_name = pr.name.clone();
@@ -1137,39 +1656,83 @@ impl ProxyUi {
                     ui.label("Name");
                     ui.add(egui::TextEdit::singleline(&mut self.edit_name).desired_width(240.0));
                 });
-                egui::Grid::new("slots").num_columns(5).spacing([10.0, 8.0]).show(ui, |ui| {
-                    for h in ["", "Entry", "Type", "Host", "Port"] {
-                        ui.label(RichText::new(h).strong().color(p.text_dim));
-                    }
-                    ui.end_row();
-                    for (label, slot, choices) in [
-                        ("HTTP_PROXY", &mut pr.http, vec![Scheme::Http, Scheme::Https, Scheme::Socks4, Scheme::Socks5]),
-                        ("HTTPS_PROXY", &mut pr.https, vec![Scheme::Http, Scheme::Https, Scheme::Socks4, Scheme::Socks5]),
-                        ("ALL_PROXY", &mut pr.all, vec![Scheme::Socks5, Scheme::Socks4, Scheme::Http, Scheme::Https]),
-                    ] {
-                        ui.checkbox(&mut slot.enabled, "");
-                        ui.label(label);
-                        egui::ComboBox::from_id_salt(label).selected_text(slot.scheme.label()).width(90.0).show_ui(ui, |ui| {
-                            for c in choices {
-                                ui.selectable_value(&mut slot.scheme, c, c.label());
-                            }
-                        });
-                        ui.add_enabled(slot.enabled, egui::TextEdit::singleline(&mut slot.host).desired_width(240.0).hint_text("proxy.example.com"));
-                        ui.add_enabled(slot.enabled, egui::TextEdit::singleline(&mut slot.port).desired_width(70.0).hint_text("8080"));
+                egui::Grid::new("slots")
+                    .num_columns(5)
+                    .spacing([10.0, 8.0])
+                    .show(ui, |ui| {
+                        for h in ["", "Entry", "Type", "Host", "Port"] {
+                            ui.label(RichText::new(h).strong().color(p.text_dim));
+                        }
                         ui.end_row();
-                    }
-                });
+                        for (label, slot, choices) in [
+                            (
+                                "HTTP_PROXY",
+                                &mut pr.http,
+                                vec![Scheme::Http, Scheme::Https, Scheme::Socks4, Scheme::Socks5],
+                            ),
+                            (
+                                "HTTPS_PROXY",
+                                &mut pr.https,
+                                vec![Scheme::Http, Scheme::Https, Scheme::Socks4, Scheme::Socks5],
+                            ),
+                            (
+                                "ALL_PROXY",
+                                &mut pr.all,
+                                vec![Scheme::Socks5, Scheme::Socks4, Scheme::Http, Scheme::Https],
+                            ),
+                        ] {
+                            ui.checkbox(&mut slot.enabled, "");
+                            ui.label(label);
+                            egui::ComboBox::from_id_salt(label)
+                                .selected_text(slot.scheme.label())
+                                .width(90.0)
+                                .show_ui(ui, |ui| {
+                                    for c in choices {
+                                        ui.selectable_value(&mut slot.scheme, c, c.label());
+                                    }
+                                });
+                            ui.add_enabled(
+                                slot.enabled,
+                                egui::TextEdit::singleline(&mut slot.host)
+                                    .desired_width(240.0)
+                                    .hint_text("proxy.example.com"),
+                            );
+                            ui.add_enabled(
+                                slot.enabled,
+                                egui::TextEdit::singleline(&mut slot.port)
+                                    .desired_width(70.0)
+                                    .hint_text("8080"),
+                            );
+                            ui.end_row();
+                        }
+                    });
                 ui.horizontal(|ui| {
                     ui.label("Bypass (NO_PROXY)");
-                    ui.add(egui::TextEdit::singleline(&mut pr.no_proxy).desired_width(420.0).hint_text("localhost,127.0.0.1,::1,.corp.example"));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut pr.no_proxy)
+                            .desired_width(420.0)
+                            .hint_text("localhost,127.0.0.1,::1,.corp.example"),
+                    );
                 });
                 ui.horizontal(|ui| {
                     ui.label("Authentication  user");
                     ui.add(egui::TextEdit::singleline(&mut pr.username).desired_width(150.0));
                     ui.label("password");
-                    ui.add(egui::TextEdit::singleline(&mut self.password).password(true).desired_width(150.0));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.password)
+                            .password(true)
+                            .desired_width(150.0),
+                    );
                     if pr.has_password {
-                        theme::badge(ui, if can_pw { "stored in keyring" } else { "stored" }, p.success);
+                        theme::badge(
+                            ui,
+                            if can_pw {
+                                "stored in keyring"
+                            } else {
+                                "stored"
+                            },
+                            p.success,
+                        );
                     }
                 });
                 if !can_pw {
@@ -1180,7 +1743,11 @@ impl ProxyUi {
                     if theme::primary_button(ui, "Save profile").clicked() {
                         act = Some(Act::Save);
                     }
-                    if ui.button("Test connection").on_hover_text("TCP connect to the first enabled proxy").clicked() {
+                    if ui
+                        .button("Test connection")
+                        .on_hover_text("TCP connect to the first enabled proxy")
+                        .clicked()
+                    {
                         act = Some(Act::Test);
                     }
                     if ui.button("Duplicate").clicked() {
@@ -1194,16 +1761,39 @@ impl ProxyUi {
             ui.separator();
             ui.label(RichText::new("Apply to").strong());
             let t = &mut self.store.targets;
-            ui.checkbox(&mut t.desktop, "Desktop session  (GNOME/GTK gsettings and KDE kioslaverc)");
-            ui.checkbox(&mut t.user_env, "User session environment  (environment.d + systemd --user; new processes only)");
-            ui.add_enabled(services.pkexec, egui::Checkbox::new(&mut t.system, "System-wide  (/etc/environment via PolicyKit; all users, next login)"));
-            ui.checkbox(&mut t.embed_credentials, "Embed credentials in the user environment file (plain text, mode 0600)");
+            ui.checkbox(
+                &mut t.desktop,
+                "Desktop session  (GNOME/GTK gsettings and KDE kioslaverc)",
+            );
+            ui.checkbox(
+                &mut t.user_env,
+                "User session environment  (environment.d + systemd --user; new processes only)",
+            );
+            ui.add_enabled(
+                services.pkexec,
+                egui::Checkbox::new(
+                    &mut t.system,
+                    "System-wide  (/etc/environment via PolicyKit; all users, next login)",
+                ),
+            );
+            ui.checkbox(
+                &mut t.embed_credentials,
+                "Embed credentials in the user environment file (plain text, mode 0600)",
+            );
             if t.embed_credentials {
-                ui.label(RichText::new("Passwords are never written to desktop settings or system-wide files.").small().color(p.text_dim));
+                ui.label(
+                    RichText::new(
+                        "Passwords are never written to desktop settings or system-wide files.",
+                    )
+                    .small()
+                    .color(p.text_dim),
+                );
             }
             ui.add_space(4.0);
             ui.add_enabled_ui(!self.busy, |ui| {
-                if theme::primary_button(ui, &format!("Apply '{}'", self.store.profiles[idx].name)).clicked() {
+                if theme::primary_button(ui, &format!("Apply '{}'", self.store.profiles[idx].name))
+                    .clicked()
+                {
                     apply_idx = Some(idx);
                 }
             });
@@ -1221,10 +1811,15 @@ impl ProxyUi {
             }
             Some(Act::Test) => {
                 let pr = &self.store.profiles[idx];
-                match [&pr.http, &pr.https, &pr.all].into_iter().find(|s| s.enabled).cloned() {
+                match [&pr.http, &pr.https, &pr.all]
+                    .into_iter()
+                    .find(|s| s.enabled)
+                    .cloned()
+                {
                     Some(s) if valid_host(s.host.trim()) && parse_port(&s.port).is_some() => {
                         let (h, po) = (s.host.trim().to_string(), parse_port(&s.port).unwrap());
-                        self.rx.push(spawn(&ctx, move || Msg::Tested(test_endpoint(&h, po))));
+                        self.rx
+                            .push(spawn(&ctx, move || Msg::Tested(test_endpoint(&h, po))));
                     }
                     _ => self.error = Some("Enter a valid host and port first".into()),
                 }
@@ -1233,7 +1828,12 @@ impl ProxyUi {
                 let old = self.store.profiles[idx].name.clone();
                 self.store.profiles[idx].name = self.edit_name.trim().to_string();
                 let snapshot = self.store.profiles[idx].clone();
-                let dup = self.store.profiles.iter().enumerate().any(|(i, o)| i != idx && o.name == snapshot.name);
+                let dup = self
+                    .store
+                    .profiles
+                    .iter()
+                    .enumerate()
+                    .any(|(i, o)| i != idx && o.name == snapshot.name);
                 match validate(&snapshot) {
                     Err(e) => {
                         self.store.profiles[idx].name = old;
@@ -1256,7 +1856,12 @@ impl ProxyUi {
                             let (tx, rx) = std::sync::mpsc::channel();
                             let ctx2 = ctx.clone();
                             std::thread::spawn(move || {
-                                let r = block_on(crate::secrets::store("proxy", &nm, &format!("SystemMonitor proxy '{nm}'"), &pw));
+                                let r = block_on(crate::secrets::store(
+                                    "proxy",
+                                    &nm,
+                                    &format!("SystemMonitor proxy '{nm}'"),
+                                    &pw,
+                                ));
                                 let _ = tx.send(Msg::PasswordSaved(nm, r));
                                 ctx2.request_repaint();
                             });
@@ -1280,7 +1885,9 @@ impl ProxyUi {
             let name = self.store.profiles[i].name.clone();
             let m = egui::Modal::new(egui::Id::new("del_proxy")).show(&ctx, |ui| {
                 ui.heading("Delete profile?");
-                ui.label(format!("\"{name}\" and its stored password will be removed."));
+                ui.label(format!(
+                    "\"{name}\" and its stored password will be removed."
+                ));
                 let mut done = None;
                 ui.horizontal(|ui| {
                     if theme::danger_button(ui, "Delete").clicked() {
@@ -1312,23 +1919,40 @@ impl ProxyUi {
 
         // ---- backups
         let mut make = false;
-        theme::container_with(ui, "Backup and restore", |ui| {
-            make = ui.button("Create backup now").clicked();
-        }, |ui| {
-            ui.label("A backup is taken automatically before every change. Restoring also reverts the user environment (and /etc/environment if selected above).");
-            for (path, name) in self.backups.clone().iter().take(8) {
-                let b: Option<Backup> = fs::read_to_string(path).ok().and_then(|s| serde_json::from_str(&s).ok());
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(b.as_ref().map(|b| fmt_ts(b.ts)).unwrap_or_else(|| name.clone())).monospace());
-                    ui.label(b.map(|b| b.label).unwrap_or_default());
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add_enabled(!self.busy, egui::Button::new("Restore")).clicked() {
-                            self.confirm_restore = Some(path.clone());
-                        }
+        theme::container_with(
+            ui,
+            "Backup and restore",
+            |ui| {
+                make = ui.button("Create backup now").clicked();
+            },
+            |ui| {
+                ui.label("A backup is taken automatically before every change. Restoring also reverts the user environment (and /etc/environment if selected above).");
+                for (path, name) in self.backups.clone().iter().take(8) {
+                    let b: Option<Backup> = fs::read_to_string(path)
+                        .ok()
+                        .and_then(|s| serde_json::from_str(&s).ok());
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(
+                                b.as_ref()
+                                    .map(|b| fmt_ts(b.ts))
+                                    .unwrap_or_else(|| name.clone()),
+                            )
+                            .monospace(),
+                        );
+                        ui.label(b.map(|b| b.label).unwrap_or_default());
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .add_enabled(!self.busy, egui::Button::new("Restore"))
+                                .clicked()
+                            {
+                                self.confirm_restore = Some(path.clone());
+                            }
+                        });
                     });
-                });
-            }
-        });
+                }
+            },
+        );
         if make {
             match make_backup("Manual backup", None) {
                 Ok(_) => {
@@ -1357,7 +1981,9 @@ impl ProxyUi {
                 if yes {
                     self.busy = true;
                     let sys = self.store.targets.system;
-                    self.rx.push(spawn(&ctx, move || Msg::Restored(restore_backup(&path, false, sys))));
+                    self.rx.push(spawn(&ctx, move || {
+                        Msg::Restored(restore_backup(&path, false, sys))
+                    }));
                     settings.active_proxy = "System Default".into();
                     settings.save();
                 }
@@ -1377,7 +2003,11 @@ mod gnome_tests {
     /// A fake `gsettings` backed by files. With `stale_mode` its `get mode` ignores writes, like a
     /// backend that accepts sets but does not persist them.
     fn fake_gsettings(stale_mode: bool) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("sysmon-fakegs-{}-{}", std::process::id(), crate::linux::now_millis()));
+        let d = std::env::temp_dir().join(format!(
+            "sysmon-fakegs-{}-{}",
+            std::process::id(),
+            crate::linux::now_millis()
+        ));
         fs::create_dir_all(d.join("db")).unwrap();
         let script = format!(
             "#!/bin/sh\ndb='{db}'\nk=\"$2.$3\"\ncase \"$1\" in\n  set) echo \"$4\" > \"$db/$k\" ;;\n  get) if [ \"{stale}\" = 1 ] && [ \"$3\" = mode ]; then echo \"'none'\"; elif [ -f \"$db/$k\" ]; then cat \"$db/$k\"; else echo \"''\"; fi ;;\n  list-schemas) echo org.gnome.system.proxy ;;\nesac\n",
@@ -1391,7 +2021,12 @@ mod gnome_tests {
 
     fn profile() -> ProxyProfile {
         let mut p = ProxyProfile::custom("T");
-        p.http = Slot { enabled: true, scheme: Scheme::Http, host: "proxy.test.invalid".into(), port: "3128".into() };
+        p.http = Slot {
+            enabled: true,
+            scheme: Scheme::Http,
+            host: "proxy.test.invalid".into(),
+            port: "3128".into(),
+        };
         p
     }
 
@@ -1402,12 +2037,26 @@ mod gnome_tests {
         let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let d = fake_gsettings(true);
         // previous state: a user value that must survive the failed attempt
-        fs::write(d.join("db/org.gnome.system.proxy.http.host"), "'old.example'\n").unwrap();
-        let path = format!("{}:{}", d.display(), std::env::var("PATH").unwrap_or_default());
+        fs::write(
+            d.join("db/org.gnome.system.proxy.http.host"),
+            "'old.example'\n",
+        )
+        .unwrap();
+        let path = format!(
+            "{}:{}",
+            d.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
         unsafe { std::env::set_var("PATH", &path) };
         let r = apply_gnome(&profile(), "");
         let host = fs::read_to_string(d.join("db/org.gnome.system.proxy.http.host")).unwrap();
-        assert!(r.as_ref().err().map(|e| e.contains("not persisting") && e.contains("restored")).unwrap_or(false), "{r:?}");
+        assert!(
+            r.as_ref()
+                .err()
+                .map(|e| e.contains("not persisting") && e.contains("restored"))
+                .unwrap_or(false),
+            "{r:?}"
+        );
         assert_eq!(host.trim(), "'old.example'", "previous value restored");
         let _ = fs::remove_dir_all(d);
     }
@@ -1416,10 +2065,19 @@ mod gnome_tests {
     fn persisted_write_verifies() {
         let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let d = fake_gsettings(false);
-        let path = format!("{}:{}", d.display(), std::env::var("PATH").unwrap_or_default());
+        let path = format!(
+            "{}:{}",
+            d.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
         unsafe { std::env::set_var("PATH", &path) };
         assert!(apply_gnome(&profile(), "").is_ok());
-        assert_eq!(fs::read_to_string(d.join("db/org.gnome.system.proxy mode".replace(' ', "."))).unwrap().trim(), "'manual'");
+        assert_eq!(
+            fs::read_to_string(d.join("db/org.gnome.system.proxy mode".replace(' ', ".")))
+                .unwrap()
+                .trim(),
+            "'manual'"
+        );
         let _ = fs::remove_dir_all(d);
     }
 }
@@ -1429,26 +2087,65 @@ mod live {
     use super::*;
 
     fn gdump() -> Vec<String> {
-        GNOME_KEYS.iter().map(|(s, k)| format!("{s} {k} = {}", gsettings(&["get", s, k]).unwrap_or_default())).collect()
+        GNOME_KEYS
+            .iter()
+            .map(|(s, k)| {
+                format!(
+                    "{s} {k} = {}",
+                    gsettings(&["get", s, k]).unwrap_or_default()
+                )
+            })
+            .collect()
     }
     fn sysenv() -> String {
-        run("systemctl", &["--user", "show-environment"]).unwrap_or_default().lines().filter(|l| l.to_lowercase().contains("_proxy=")).collect::<Vec<_>>().join("\n")
+        run("systemctl", &["--user", "show-environment"])
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.to_lowercase().contains("_proxy="))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     #[test]
     fn ini_editing() {
-        let src = "[General]\na=1\n\n[Proxy Settings]\nProxyType=0\nhttpProxy=old\n\n[Other]\nz=9\n";
-        let out = ini_set(src, "Proxy Settings", &[("ProxyType", Some("1".into())), ("httpProxy", None), ("NoProxyFor", Some("a,b".into()))]);
-        assert_eq!(out, "[General]\na=1\n\n[Proxy Settings]\nProxyType=1\nNoProxyFor=a,b\n\n[Other]\nz=9\n");
-        assert!(ini_set("", "Proxy Settings", &[("ProxyType", Some("1".into()))]).contains("[Proxy Settings]\nProxyType=1"));
+        let src =
+            "[General]\na=1\n\n[Proxy Settings]\nProxyType=0\nhttpProxy=old\n\n[Other]\nz=9\n";
+        let out = ini_set(
+            src,
+            "Proxy Settings",
+            &[
+                ("ProxyType", Some("1".into())),
+                ("httpProxy", None),
+                ("NoProxyFor", Some("a,b".into())),
+            ],
+        );
+        assert_eq!(
+            out,
+            "[General]\na=1\n\n[Proxy Settings]\nProxyType=1\nNoProxyFor=a,b\n\n[Other]\nz=9\n"
+        );
+        assert!(
+            ini_set("", "Proxy Settings", &[("ProxyType", Some("1".into()))])
+                .contains("[Proxy Settings]\nProxyType=1")
+        );
     }
 
     #[test]
     fn url_building() {
-        let e = Ep { scheme: Scheme::Socks5, host: "::1".into(), port: 1080 };
+        let e = Ep {
+            scheme: Scheme::Socks5,
+            host: "::1".into(),
+            port: 1080,
+        };
         assert_eq!(url(&e, None), "socks5://[::1]:1080");
-        let e = Ep { scheme: Scheme::Http, host: "p.example".into(), port: 3128 };
-        assert_eq!(url(&e, Some(("us er", "p@ss:w/rd$"))), "http://us%20er:p%40ss%3Aw%2Frd%24@p.example:3128");
+        let e = Ep {
+            scheme: Scheme::Http,
+            host: "p.example".into(),
+            port: 3128,
+        };
+        assert_eq!(
+            url(&e, Some(("us er", "p@ss:w/rd$"))),
+            "http://us%20er:p%40ss%3Aw%2Frd%24@p.example:3128"
+        );
         assert_eq!(mask("http://u:secret@h:1"), "http://***@h:1");
     }
 
@@ -1463,13 +2160,31 @@ mod live {
         let _ = std::os::unix::fs::symlink(&real_dconf, tmp.join("dconf"));
         unsafe { std::env::set_var("XDG_CONFIG_HOME", &tmp) };
         let services = detect_services();
-        let desktop = Desktop { kde: true, ..Default::default() };
+        let desktop = Desktop {
+            kde: true,
+            ..Default::default()
+        };
         let (g0, e0) = (gdump(), sysenv());
         let mut p = ProxyProfile::custom("Test");
-        p.http = Slot { enabled: true, scheme: Scheme::Http, host: "proxy.test.invalid".into(), port: "3128".into() };
-        p.all = Slot { enabled: true, scheme: Scheme::Socks5, host: "127.0.0.1".into(), port: "1080".into() };
+        p.http = Slot {
+            enabled: true,
+            scheme: Scheme::Http,
+            host: "proxy.test.invalid".into(),
+            port: "3128".into(),
+        };
+        p.all = Slot {
+            enabled: true,
+            scheme: Scheme::Socks5,
+            host: "127.0.0.1".into(),
+            port: "1080".into(),
+        };
         p.username = "alice".into();
-        let t = Targets { desktop: true, user_env: true, system: false, embed_credentials: true };
+        let t = Targets {
+            desktop: true,
+            user_env: true,
+            system: false,
+            embed_credentials: true,
+        };
         let r = apply(&p, t, Some("s3cr:et".into()), &services, &desktop);
         println!("apply -> {r:?}");
         r.unwrap();
@@ -1477,10 +2192,16 @@ mod live {
         println!("env.d file:\n{}", fs::read_to_string(env_d_file()).unwrap());
         println!("kioslaverc:\n{}", fs::read_to_string(kioslaverc()).unwrap());
         println!("systemd env: {}", sysenv());
-        println!("mode of env file: {:o}", std::os::unix::fs::MetadataExt::mode(&fs::metadata(env_d_file()).unwrap()) & 0o777);
+        println!(
+            "mode of env file: {:o}",
+            std::os::unix::fs::MetadataExt::mode(&fs::metadata(env_d_file()).unwrap()) & 0o777
+        );
         assert!(sysenv().contains("http_proxy=http://alice:s3cr%3Aet@proxy.test.invalid:3128"));
         let d = detect();
-        assert!(d.user_env_file.unwrap().contains("***@"), "credentials masked in UI");
+        assert!(
+            d.user_env_file.unwrap().contains("***@"),
+            "credentials masked in UI"
+        );
         // Direct profile, then restore the pre-apply backup
         let direct = ProxyProfile::builtin("Direct Connection", ProfileKind::Direct);
         apply(&direct, t, None, &services, &desktop).unwrap();
@@ -1498,11 +2219,25 @@ mod live {
     #[ignore = "uses the desktop keyring"]
     fn keyring_roundtrip() {
         block_on(async {
-            crate::secrets::store("test", "sysmon-test", "SystemMonitor test item", "p@ss wörd").await.expect("store");
-            let got = crate::secrets::lookup("test", "sysmon-test").await.expect("lookup");
+            crate::secrets::store(
+                "test",
+                "sysmon-test",
+                "SystemMonitor test item",
+                "p@ss wörd",
+            )
+            .await
+            .expect("store");
+            let got = crate::secrets::lookup("test", "sysmon-test")
+                .await
+                .expect("lookup");
             assert_eq!(got.as_deref(), Some("p@ss wörd"));
-            crate::secrets::delete("test", "sysmon-test").await.expect("delete");
-            assert_eq!(crate::secrets::lookup("test", "sysmon-test").await.unwrap(), None);
+            crate::secrets::delete("test", "sysmon-test")
+                .await
+                .expect("delete");
+            assert_eq!(
+                crate::secrets::lookup("test", "sysmon-test").await.unwrap(),
+                None
+            );
         });
     }
 }

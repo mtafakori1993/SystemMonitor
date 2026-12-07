@@ -37,7 +37,13 @@ pub fn palette(dark: bool) -> Palette {
             danger: rgb(0xff, 0x7a, 0x7a),
             topnav: rgb(0x0b, 0x0e, 0x12),
             nav: rgb(0x12, 0x18, 0x20),
-            series: [rgb(0x42, 0x9a, 0xe8), rgb(0xe0, 0x79, 0x41), rgb(0x2e, 0xa5, 0x97), rgb(0xb3, 0x8a, 0xe6), rgb(0xe0, 0xa4, 0x1a)],
+            series: [
+                rgb(0x42, 0x9a, 0xe8),
+                rgb(0xe0, 0x79, 0x41),
+                rgb(0x2e, 0xa5, 0x97),
+                rgb(0xb3, 0x8a, 0xe6),
+                rgb(0xe0, 0xa4, 0x1a),
+            ],
         }
     } else {
         Palette {
@@ -53,7 +59,13 @@ pub fn palette(dark: bool) -> Palette {
             danger: rgb(0xd9, 0x1e, 0x18),
             topnav: rgb(0x0f, 0x14, 0x1a),
             nav: rgb(0xfa, 0xfa, 0xfc),
-            series: [rgb(0x09, 0x72, 0xd3), rgb(0xc5, 0x53, 0x05), rgb(0x00, 0x80, 0x7a), rgb(0x68, 0x4a, 0xc7), rgb(0x8d, 0x6c, 0x00)],
+            series: [
+                rgb(0x09, 0x72, 0xd3),
+                rgb(0xc5, 0x53, 0x05),
+                rgb(0x00, 0x80, 0x7a),
+                rgb(0x68, 0x4a, 0xc7),
+                rgb(0x8d, 0x6c, 0x00),
+            ],
         }
     }
 }
@@ -64,7 +76,11 @@ pub fn pal(ui: &Ui) -> Palette {
 
 pub fn apply(ctx: &egui::Context, dark: bool) {
     let p = palette(dark);
-    let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+    let mut v = if dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
     v.panel_fill = p.bg;
     v.window_fill = p.container;
     v.extreme_bg_color = p.container_alt;
@@ -75,7 +91,13 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
     v.selection.bg_fill = p.accent.gamma_multiply(0.35);
     v.selection.stroke = Stroke::new(1.0, p.accent);
     let r = CornerRadius::same(4);
-    for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+    for w in [
+        &mut v.widgets.noninteractive,
+        &mut v.widgets.inactive,
+        &mut v.widgets.hovered,
+        &mut v.widgets.active,
+        &mut v.widgets.open,
+    ] {
         w.corner_radius = r;
     }
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.border);
@@ -86,16 +108,28 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
     v.widgets.hovered.weak_bg_fill = p.container_alt;
     v.widgets.hovered.bg_stroke = Stroke::new(1.0, p.accent);
     v.widgets.active.bg_stroke = Stroke::new(1.5, p.accent);
-    ctx.set_visuals_of(if dark { egui::Theme::Dark } else { egui::Theme::Light }, v);
+    ctx.set_visuals_of(
+        if dark {
+            egui::Theme::Dark
+        } else {
+            egui::Theme::Light
+        },
+        v,
+    );
     ctx.global_style_mut(|s| {
         s.spacing.item_spacing = egui::vec2(8.0, 8.0);
         s.spacing.button_padding = egui::vec2(12.0, 5.0);
         s.spacing.interact_size.y = 28.0;
-        s.text_styles.insert(egui::TextStyle::Heading, FontId::proportional(22.0));
-        s.text_styles.insert(egui::TextStyle::Body, FontId::proportional(14.0));
-        s.text_styles.insert(egui::TextStyle::Button, FontId::proportional(14.0));
-        s.text_styles.insert(egui::TextStyle::Small, FontId::proportional(12.0));
-        s.text_styles.insert(egui::TextStyle::Monospace, FontId::monospace(13.0));
+        s.text_styles
+            .insert(egui::TextStyle::Heading, FontId::proportional(22.0));
+        s.text_styles
+            .insert(egui::TextStyle::Body, FontId::proportional(14.0));
+        s.text_styles
+            .insert(egui::TextStyle::Button, FontId::proportional(14.0));
+        s.text_styles
+            .insert(egui::TextStyle::Small, FontId::proportional(12.0));
+        s.text_styles
+            .insert(egui::TextStyle::Monospace, FontId::monospace(13.0));
     });
 }
 
@@ -122,7 +156,8 @@ pub fn status(ui: &mut Ui, k: Kind, text: &str) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
-        ui.painter().circle_filled(r.center(), 4.5, kind_color(&p, k));
+        ui.painter()
+            .circle_filled(r.center(), 4.5, kind_color(&p, k));
         ui.label(text);
     });
 }
@@ -132,7 +167,12 @@ pub fn container<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) ->
     container_with(ui, title, |_| {}, add)
 }
 
-pub fn container_with<R>(ui: &mut Ui, title: &str, header_extra: impl FnOnce(&mut Ui), add: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn container_with<R>(
+    ui: &mut Ui,
+    title: &str,
+    header_extra: impl FnOnce(&mut Ui),
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
     let p = pal(ui);
     let fill = FILL_H.with(|c| c.replace(0.0));
     egui::Frame::new()
@@ -147,7 +187,10 @@ pub fn container_with<R>(ui: &mut Ui, title: &str, header_extra: impl FnOnce(&mu
             }
             ui.horizontal(|ui| {
                 ui.label(RichText::new(title).size(16.0).strong());
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), header_extra);
+                ui.with_layout(
+                    egui::Layout::right_to_left(egui::Align::Center),
+                    header_extra,
+                );
             });
             ui.add_space(4.0);
             add(ui)
@@ -169,19 +212,34 @@ pub fn kv(ui: &mut Ui, key: &str, value: impl Into<String>) {
 pub fn big_value(ui: &mut Ui, caption: &str, value: &str, color: Option<Color32>) {
     let p = pal(ui);
     ui.label(RichText::new(caption).color(p.text_dim).size(12.0));
-    ui.label(RichText::new(value).size(28.0).strong().color(color.unwrap_or(p.text)));
+    ui.label(
+        RichText::new(value)
+            .size(28.0)
+            .strong()
+            .color(color.unwrap_or(p.text)),
+    );
 }
 
 pub fn usage_color(p: &Palette, pct: f32) -> Color32 {
-    if pct >= 90.0 { p.danger } else if pct >= 75.0 { p.warning } else { p.accent }
+    if pct >= 90.0 {
+        p.danger
+    } else if pct >= 75.0 {
+        p.warning
+    } else {
+        p.accent
+    }
 }
 
 /// Horizontal meter, `frac` in 0..=1.
 pub fn meter(ui: &mut Ui, frac: f32, color: Color32, height: f32) {
     let p = pal(ui);
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        egui::Sense::hover(),
+    );
     let r = CornerRadius::same((height / 2.0) as u8);
-    ui.painter().rect_filled(rect, r, p.border.gamma_multiply(0.5));
+    ui.painter()
+        .rect_filled(rect, r, p.border.gamma_multiply(0.5));
     let mut f = rect;
     f.set_width((rect.width() * frac.clamp(0.0, 1.0)).max(if frac > 0.0 { height } else { 0.0 }));
     ui.painter().rect_filled(f, r, color);
@@ -194,14 +252,22 @@ pub fn primary_button(ui: &mut Ui, text: &str) -> egui::Response {
 
 pub fn danger_button(ui: &mut Ui, text: &str) -> egui::Response {
     let p = pal(ui);
-    ui.add(egui::Button::new(RichText::new(text).strong().color(Color32::WHITE)).fill(p.danger.gamma_multiply(0.85)))
+    ui.add(
+        egui::Button::new(RichText::new(text).strong().color(Color32::WHITE))
+            .fill(p.danger.gamma_multiply(0.85)),
+    )
 }
 
 pub fn badge(ui: &mut Ui, text: &str, color: Color32) {
-    let galley = ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(12.0), Color32::WHITE);
-    let (rect, _) = ui.allocate_exact_size(galley.size() + egui::vec2(12.0, 4.0), egui::Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(10), color);
-    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, Color32::WHITE);
+    let galley =
+        ui.painter()
+            .layout_no_wrap(text.to_string(), FontId::proportional(12.0), Color32::WHITE);
+    let (rect, _) =
+        ui.allocate_exact_size(galley.size() + egui::vec2(12.0, 4.0), egui::Sense::hover());
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(10), color);
+    ui.painter()
+        .galley(rect.center() - galley.size() / 2.0, galley, Color32::WHITE);
 }
 
 pub fn note(ui: &mut Ui, k: Kind, text: &str) {
@@ -253,12 +319,16 @@ pub fn card_grid(ui: &mut Ui, min_col: f32, n: usize, mut f: impl FnMut(&mut Ui,
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             for _ in 0..count {
-                let resp = ui.allocate_ui_with_layout(egui::vec2(col_w, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                    ui.set_width(col_w);
-                    FILL_H.with(|c| c.set(prev));
-                    f(ui, i);
-                    FILL_H.with(|c| c.set(0.0));
-                });
+                let resp = ui.allocate_ui_with_layout(
+                    egui::vec2(col_w, 0.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(col_w);
+                        FILL_H.with(|c| c.set(prev));
+                        f(ui, i);
+                        FILL_H.with(|c| c.set(0.0));
+                    },
+                );
                 maxh = maxh.max(resp.response.rect.height());
                 i += 1;
             }
@@ -272,5 +342,10 @@ pub fn card_grid(ui: &mut Ui, min_col: f32, n: usize, mut f: impl FnMut(&mut Ui,
 }
 
 pub fn outline(ui: &Ui, rect: egui::Rect, color: Color32) {
-    ui.painter().rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.0, color), StrokeKind::Inside);
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(4),
+        Stroke::new(1.0, color),
+        StrokeKind::Inside,
+    );
 }

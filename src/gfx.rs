@@ -106,8 +106,16 @@ pub fn lib_dirs() -> Vec<PathBuf> {
         v.extend(std::env::split_paths(&p));
     }
     for d in [
-        "/usr/lib64", "/usr/lib", "/lib64", "/lib", "/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib/arm-linux-gnueabihf",
-        "/usr/lib/riscv64-linux-gnu", "/usr/local/lib", "/usr/local/lib64",
+        "/usr/lib64",
+        "/usr/lib",
+        "/lib64",
+        "/lib",
+        "/usr/lib/x86_64-linux-gnu",
+        "/usr/lib/aarch64-linux-gnu",
+        "/usr/lib/arm-linux-gnueabihf",
+        "/usr/lib/riscv64-linux-gnu",
+        "/usr/local/lib",
+        "/usr/local/lib64",
     ] {
         v.push(d.into());
     }
@@ -116,8 +124,19 @@ pub fn lib_dirs() -> Vec<PathBuf> {
 
 fn find_lib(dirs: &[PathBuf], prefix: &str) -> Option<PathBuf> {
     for d in dirs {
-        let Ok(rd) = std::fs::read_dir(d) else { continue };
-        let mut hits: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.file_name().and_then(|n| n.to_str()).map(|n| n.starts_with(prefix)).unwrap_or(false)).collect();
+        let Ok(rd) = std::fs::read_dir(d) else {
+            continue;
+        };
+        let mut hits: Vec<PathBuf> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| n.starts_with(prefix))
+                    .unwrap_or(false)
+            })
+            .collect();
         hits.sort();
         if let Some(h) = hits.into_iter().next() {
             return Some(h);
@@ -137,14 +156,21 @@ fn dri_dirs(dirs: &[PathBuf]) -> Vec<PathBuf> {
         }
         // Mesa >= 25 ships its drivers in a single libgallium-<ver>.so
         if let Ok(rd) = std::fs::read_dir(d) {
-            out.extend(rd.flatten().map(|e| e.path()).filter(|p| p.file_name().and_then(|n| n.to_str()).map(|n| n.starts_with("libgallium-")).unwrap_or(false)));
+            out.extend(rd.flatten().map(|e| e.path()).filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| n.starts_with("libgallium-"))
+                    .unwrap_or(false)
+            }));
         }
     }
     out
 }
 
 fn read(p: impl AsRef<Path>) -> String {
-    std::fs::read_to_string(p).map(|s| s.trim().to_string()).unwrap_or_default()
+    std::fs::read_to_string(p)
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
 }
 
 fn vendor_name(id: &str) -> &'static str {
@@ -171,17 +197,29 @@ fn virtual_kind(driver: &str, vendor: &str) -> Option<&'static str> {
         "bochs-drm" | "bochs" => Some("Bochs/QEMU std VGA"),
         "vboxvideo" | "vboxsf" => Some("VirtualBox"),
         "hyperv_drm" | "hyperv-fb" => Some("Hyper-V"),
-        "simpledrm" | "simple-framebuffer" | "efifb" | "vesafb" => Some("firmware framebuffer (no GPU driver)"),
+        "simpledrm" | "simple-framebuffer" | "efifb" | "vesafb" => {
+            Some("firmware framebuffer (no GPU driver)")
+        }
         "cirrus" | "cirrus-qemu" => Some("Cirrus"),
         "ast" | "mgag200" => None, // server BMC graphics are real, but have no 3D
-        _ if vendor == "0x1af4" || vendor == "0x15ad" || vendor == "0x80ee" || vendor == "0x1234" => Some("virtual GPU"),
+        _ if vendor == "0x1af4"
+            || vendor == "0x15ad"
+            || vendor == "0x80ee"
+            || vendor == "0x1234" =>
+        {
+            Some("virtual GPU")
+        }
         _ => None,
     }
 }
 
 pub fn detect_distro() -> Distro {
     let osr = read("/etc/os-release").to_lowercase();
-    let ids: String = osr.lines().filter(|l| l.starts_with("id=") || l.starts_with("id_like=")).collect::<Vec<_>>().join(" ");
+    let ids: String = osr
+        .lines()
+        .filter(|l| l.starts_with("id=") || l.starts_with("id_like="))
+        .collect::<Vec<_>>()
+        .join(" ");
     let has = |w: &[&str]| w.iter().any(|x| ids.contains(x));
     if has(&["alpine"]) {
         Distro::Alpine
@@ -199,13 +237,29 @@ pub fn detect_distro() -> Distro {
 }
 
 fn hypervisor() -> Option<String> {
-    let v = read("/sys/class/dmi/id/sys_vendor").to_lowercase() + " " + &read("/sys/class/dmi/id/product_name").to_lowercase();
-    for (k, n) in [("qemu", "QEMU/KVM"), ("kvm", "KVM"), ("vmware", "VMware"), ("virtualbox", "VirtualBox"), ("microsoft corporation virtual", "Hyper-V"), ("xen", "Xen"), ("parallels", "Parallels"), ("bochs", "Bochs"), ("amazon ec2", "AWS"), ("google compute", "Google Cloud")] {
+    let v = read("/sys/class/dmi/id/sys_vendor").to_lowercase()
+        + " "
+        + &read("/sys/class/dmi/id/product_name").to_lowercase();
+    for (k, n) in [
+        ("qemu", "QEMU/KVM"),
+        ("kvm", "KVM"),
+        ("vmware", "VMware"),
+        ("virtualbox", "VirtualBox"),
+        ("microsoft corporation virtual", "Hyper-V"),
+        ("xen", "Xen"),
+        ("parallels", "Parallels"),
+        ("bochs", "Bochs"),
+        ("amazon ec2", "AWS"),
+        ("google compute", "Google Cloud"),
+    ] {
         if v.contains(k) {
             return Some(n.to_string());
         }
     }
-    if read("/proc/cpuinfo").lines().any(|l| l.starts_with("flags") && l.split_whitespace().any(|f| f == "hypervisor")) {
+    if read("/proc/cpuinfo")
+        .lines()
+        .any(|l| l.starts_with("flags") && l.split_whitespace().any(|f| f == "hypervisor"))
+    {
         return Some("unknown hypervisor".into());
     }
     None
@@ -214,15 +268,20 @@ fn hypervisor() -> Option<String> {
 pub fn detect() -> Report {
     let dirs = lib_dirs();
     let mut r = Report {
-        wayland: std::env::var_os("WAYLAND_DISPLAY").map(|v| !v.is_empty()).unwrap_or(false),
-        x11: std::env::var_os("DISPLAY").map(|v| !v.is_empty()).unwrap_or(false),
+        wayland: std::env::var_os("WAYLAND_DISPLAY")
+            .map(|v| !v.is_empty())
+            .unwrap_or(false),
+        x11: std::env::var_os("DISPLAY")
+            .map(|v| !v.is_empty())
+            .unwrap_or(false),
         session_type: std::env::var("XDG_SESSION_TYPE").unwrap_or_default(),
         hypervisor: hypervisor(),
         egl: find_lib(&dirs, "libEGL.so"),
         gl: find_lib(&dirs, "libGL.so.1").or_else(|| find_lib(&dirs, "libGLX.so")),
         dri_drivers: dri_dirs(&dirs),
         llvm: find_lib(&dirs, "libLLVM").is_some(),
-        wayland_libs: find_lib(&dirs, "libwayland-client.so").is_some() && find_lib(&dirs, "libwayland-egl.so").is_some(),
+        wayland_libs: find_lib(&dirs, "libwayland-client.so").is_some()
+            && find_lib(&dirs, "libwayland-egl.so").is_some(),
         x11_libs: find_lib(&dirs, "libX11.so").is_some() && find_lib(&dirs, "libxcb.so").is_some(),
         xkb: find_lib(&dirs, "libxkbcommon.so").is_some(),
         xkb_x11: find_lib(&dirs, "libxkbcommon-x11.so").is_some(),
@@ -230,17 +289,33 @@ pub fn detect() -> Report {
         ..Default::default()
     };
     if let Ok(rd) = std::fs::read_dir("/sys/class/drm") {
-        let mut cards: Vec<String> = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with("card") && !n.contains('-')).collect();
+        let mut cards: Vec<String> = rd
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with("card") && !n.contains('-'))
+            .collect();
         cards.sort();
         for c in cards {
             let base = format!("/sys/class/drm/{c}/device");
-            let driver = std::fs::read_link(format!("{base}/driver")).ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
+            let driver = std::fs::read_link(format!("{base}/driver"))
+                .ok()
+                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                .unwrap_or_default();
             let vid = read(format!("{base}/vendor"));
-            r.gpus.push(Gpu { virtual_kind: virtual_kind(&driver, &vid), vendor: vendor_name(&vid).into(), driver, card: c });
+            r.gpus.push(Gpu {
+                virtual_kind: virtual_kind(&driver, &vid),
+                vendor: vendor_name(&vid).into(),
+                driver,
+                card: c,
+            });
         }
     }
     if let Ok(rd) = std::fs::read_dir("/dev/dri") {
-        r.render_nodes = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with("renderD")).collect();
+        r.render_nodes = rd
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with("renderD"))
+            .collect();
         r.render_nodes.sort();
     }
     r
@@ -259,10 +334,21 @@ impl Report {
         let mut v = vec![];
         let sw = self.dri_drivers.iter().any(|p| {
             let n = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            n.starts_with("libgallium-") || p.is_dir() && (p.join("swrast_dri.so").exists() || p.join("kms_swrast_dri.so").exists() || p.join("libgallium_dri.so").exists())
+            n.starts_with("libgallium-")
+                || p.is_dir()
+                    && (p.join("swrast_dri.so").exists()
+                        || p.join("kms_swrast_dri.so").exists()
+                        || p.join("libgallium_dri.so").exists())
         });
         if sw {
-            if self.llvm || self.dri_drivers.iter().any(|p| p.file_name().and_then(|n| n.to_str()).map(|n| n.starts_with("libgallium-")).unwrap_or(false)) {
+            if self.llvm
+                || self.dri_drivers.iter().any(|p| {
+                    p.file_name()
+                        .and_then(|n| n.to_str())
+                        .map(|n| n.starts_with("libgallium-"))
+                        .unwrap_or(false)
+                })
+            {
                 v.push("llvmpipe");
             }
             v.push("softpipe");
@@ -288,7 +374,12 @@ impl Report {
             Mode::Auto => {
                 // With no usable GPU (none, or only virtual/firmware framebuffers) go straight to software:
                 // it avoids a failing or very slow hardware attempt and a restart.
-                let mut v = if self.only_virtual_or_no_gpu() && !self.software_renderers().is_empty() { vec![Stage::Software] } else { vec![Stage::Hardware, Stage::Software] };
+                let mut v =
+                    if self.only_virtual_or_no_gpu() && !self.software_renderers().is_empty() {
+                        vec![Stage::Software]
+                    } else {
+                        vec![Stage::Hardware, Stage::Software]
+                    };
                 if self.wayland && self.x11 {
                     v.push(Stage::SoftwareX11);
                 }
@@ -304,7 +395,17 @@ impl Report {
             Stage::Software | Stage::SoftwareX11 => {
                 let mut e: Vec<(&'static str, Option<String>)> = vec![
                     ("LIBGL_ALWAYS_SOFTWARE", Some("1".into())),
-                    ("GALLIUM_DRIVER", Some(if self.software_renderers().contains(&"llvmpipe") { "llvmpipe" } else { "softpipe" }.into())),
+                    (
+                        "GALLIUM_DRIVER",
+                        Some(
+                            if self.software_renderers().contains(&"llvmpipe") {
+                                "llvmpipe"
+                            } else {
+                                "softpipe"
+                            }
+                            .into(),
+                        ),
+                    ),
                     ("__GLX_VENDOR_LIBRARY_NAME", Some("mesa".into())),
                     ("__EGL_VENDOR_LIBRARY_FILENAMES", None),
                 ];
@@ -335,7 +436,11 @@ impl Report {
         let yn = |b: bool| if b { "yes" } else { "no" };
         o.push(format!(
             "Session: {} (WAYLAND_DISPLAY set: {}, DISPLAY set: {})",
-            if self.session_type.is_empty() { "unknown" } else { &self.session_type },
+            if self.session_type.is_empty() {
+                "unknown"
+            } else {
+                &self.session_type
+            },
             yn(self.wayland),
             yn(self.x11)
         ));
@@ -352,15 +457,48 @@ impl Report {
                 g.card,
                 g.vendor,
                 if g.driver.is_empty() { "?" } else { &g.driver },
-                g.virtual_kind.map(|k| format!(" — {k}, no or limited 3D acceleration")).unwrap_or_default()
+                g.virtual_kind
+                    .map(|k| format!(" — {k}, no or limited 3D acceleration"))
+                    .unwrap_or_default()
             ));
         }
-        o.push(format!("DRM render nodes: {}", if self.render_nodes.is_empty() { "none (/dev/dri/renderD*)".into() } else { self.render_nodes.join(", ") }));
-        o.push(format!("libEGL: {}", self.egl.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "NOT FOUND".into())));
-        o.push(format!("libGL/libGLX: {}", self.gl.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "not found".into())));
+        o.push(format!(
+            "DRM render nodes: {}",
+            if self.render_nodes.is_empty() {
+                "none (/dev/dri/renderD*)".into()
+            } else {
+                self.render_nodes.join(", ")
+            }
+        ));
+        o.push(format!(
+            "libEGL: {}",
+            self.egl
+                .as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| "NOT FOUND".into())
+        ));
+        o.push(format!(
+            "libGL/libGLX: {}",
+            self.gl
+                .as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| "not found".into())
+        ));
         let sw = self.software_renderers();
-        o.push(format!("Mesa software renderers: {}", if sw.is_empty() { "NOT FOUND".to_string() } else { sw.join(", ") }));
-        o.push(format!("Wayland client libraries: {}   X11 libraries: {}   libxkbcommon: {}", yn(self.wayland_libs), yn(self.x11_libs), yn(self.xkb)));
+        o.push(format!(
+            "Mesa software renderers: {}",
+            if sw.is_empty() {
+                "NOT FOUND".to_string()
+            } else {
+                sw.join(", ")
+            }
+        ));
+        o.push(format!(
+            "Wayland client libraries: {}   X11 libraries: {}   libxkbcommon: {}",
+            yn(self.wayland_libs),
+            yn(self.x11_libs),
+            yn(self.xkb)
+        ));
         o
     }
 
@@ -371,7 +509,9 @@ impl Report {
             p.push("No display server: neither WAYLAND_DISPLAY nor DISPLAY is set. Start the app from a desktop session, use `ssh -X`/a remote-desktop session, or use headless mode (`SystemMonitor --cli`).".into());
         }
         if self.wayland && !self.wayland_libs && !(self.x11 && self.x11_libs) {
-            p.push("Wayland session but libwayland-client/libwayland-egl are not installed.".into());
+            p.push(
+                "Wayland session but libwayland-client/libwayland-egl are not installed.".into(),
+            );
         }
         if self.x11 && !self.x11_libs && !(self.wayland && self.wayland_libs) {
             p.push("X11 session but libX11/libxcb are not installed.".into());
@@ -383,7 +523,10 @@ impl Report {
             p.push("libxkbcommon is not installed (needed for keyboard input).".into());
         }
         if !self.has_gl_loader() {
-            p.push(format!("No OpenGL/EGL loader (libEGL/libGL) found. Install Mesa: {}", self.install_hint()));
+            p.push(format!(
+                "No OpenGL/EGL loader (libEGL/libGL) found. Install Mesa: {}",
+                self.install_hint()
+            ));
         } else if self.only_virtual_or_no_gpu() && self.software_renderers().is_empty() {
             p.push(format!("No usable GPU and no Mesa software renderer (llvmpipe/softpipe) found. Install the Mesa drivers: {}", self.install_hint()));
         }
@@ -410,22 +553,44 @@ pub fn set_stage(stage: &str, mode: &str) {
 }
 
 pub fn set_renderer(r: &str) {
-    info_cell().lock().unwrap_or_else(|e| e.into_inner()).renderer = r.into();
+    info_cell()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .renderer = r.into();
 }
 
 pub fn runtime_info() -> RuntimeInfo {
-    info_cell().lock().unwrap_or_else(|e| e.into_inner()).clone()
+    info_cell()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
 }
 
 pub fn is_software_renderer(name: &str) -> bool {
     let n = name.to_lowercase();
-    ["llvmpipe", "softpipe", "swrast", "software rasterizer"].iter().any(|k| n.contains(k))
+    ["llvmpipe", "softpipe", "swrast", "software rasterizer"]
+        .iter()
+        .any(|k| n.contains(k))
 }
 
 /// Resolve the requested mode: command line > `SYSMON_GFX` > `settings.json` > auto.
 pub fn requested_mode(args: &[String], from_settings: &str) -> Result<Mode, String> {
-    let from_arg = args.iter().position(|a| a == "--gfx").map(|i| args.get(i + 1).cloned().unwrap_or_default()).or_else(|| args.iter().find_map(|a| a.strip_prefix("--gfx=").map(str::to_string)));
-    for (src, v) in [("--gfx", from_arg), ("SYSMON_GFX", std::env::var("SYSMON_GFX").ok().filter(|s| !s.is_empty())), ("settings", Some(from_settings.to_string()))] {
+    let from_arg = args
+        .iter()
+        .position(|a| a == "--gfx")
+        .map(|i| args.get(i + 1).cloned().unwrap_or_default())
+        .or_else(|| {
+            args.iter()
+                .find_map(|a| a.strip_prefix("--gfx=").map(str::to_string))
+        });
+    for (src, v) in [
+        ("--gfx", from_arg),
+        (
+            "SYSMON_GFX",
+            std::env::var("SYSMON_GFX").ok().filter(|s| !s.is_empty()),
+        ),
+        ("settings", Some(from_settings.to_string())),
+    ] {
         if let Some(v) = v {
             return Mode::parse(&v).ok_or_else(|| format!("unknown graphics mode '{v}' from {src} (use auto, hardware, software or headless)"));
         }
@@ -435,7 +600,10 @@ pub fn requested_mode(args: &[String], from_settings: &str) -> Result<Mode, Stri
 
 /// Stage index of this process in the re-exec chain (0 for the first launch).
 pub fn current_stage_index() -> usize {
-    std::env::var("SYSMON_GFX_STAGE").ok().and_then(|s| s.parse().ok()).unwrap_or(0)
+    std::env::var("SYSMON_GFX_STAGE")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -443,7 +611,15 @@ mod tests {
     use super::*;
 
     fn rep() -> Report {
-        Report { wayland: true, x11: true, egl: Some("/usr/lib64/libEGL.so.1".into()), xkb: true, wayland_libs: true, x11_libs: true, ..Default::default() }
+        Report {
+            wayland: true,
+            x11: true,
+            egl: Some("/usr/lib64/libEGL.so.1".into()),
+            xkb: true,
+            wayland_libs: true,
+            x11_libs: true,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -451,8 +627,14 @@ mod tests {
         assert_eq!(Mode::parse("LLVMpipe"), Some(Mode::Software));
         assert_eq!(Mode::parse(""), Some(Mode::Auto));
         assert_eq!(Mode::parse("bogus"), None);
-        assert_eq!(requested_mode(&["x".into(), "--gfx".into(), "headless".into()], "auto").unwrap(), Mode::Headless);
-        assert_eq!(requested_mode(&["--gfx=software".into()], "hardware").unwrap(), Mode::Software);
+        assert_eq!(
+            requested_mode(&["x".into(), "--gfx".into(), "headless".into()], "auto").unwrap(),
+            Mode::Headless
+        );
+        assert_eq!(
+            requested_mode(&["--gfx=software".into()], "hardware").unwrap(),
+            Mode::Software
+        );
         assert!(requested_mode(&["--gfx=nope".into()], "auto").is_err());
     }
 
@@ -460,9 +642,20 @@ mod tests {
     fn plan_prefers_software_without_gpu() {
         let mut r = rep();
         r.dri_drivers = vec!["/usr/lib64/libgallium-25.so".into()];
-        assert_eq!(r.plan(Mode::Auto), vec![Stage::Software, Stage::SoftwareX11]);
-        r.gpus = vec![Gpu { card: "card0".into(), driver: "i915".into(), vendor: "Intel".into(), virtual_kind: None }];
-        assert_eq!(r.plan(Mode::Auto), vec![Stage::Hardware, Stage::Software, Stage::SoftwareX11]);
+        assert_eq!(
+            r.plan(Mode::Auto),
+            vec![Stage::Software, Stage::SoftwareX11]
+        );
+        r.gpus = vec![Gpu {
+            card: "card0".into(),
+            driver: "i915".into(),
+            vendor: "Intel".into(),
+            virtual_kind: None,
+        }];
+        assert_eq!(
+            r.plan(Mode::Auto),
+            vec![Stage::Hardware, Stage::Software, Stage::SoftwareX11]
+        );
         assert_eq!(r.plan(Mode::Hardware), vec![Stage::Hardware]);
         assert!(r.plan(Mode::Headless).is_empty());
         r.wayland = false;

@@ -121,10 +121,16 @@ impl Report {
             State::Healthy => "PASSED".into(),
             State::Warning => "PASSED (warnings)".into(),
             State::Failing => "FAILING — back up now".into(),
-            State::Unavailable(Unavailable::NotInstalled) => "smartmontools is not installed".into(),
-            State::Unavailable(Unavailable::PermissionDenied) => "needs permission (use Check (admin))".into(),
+            State::Unavailable(Unavailable::NotInstalled) => {
+                "smartmontools is not installed".into()
+            }
+            State::Unavailable(Unavailable::PermissionDenied) => {
+                "needs permission (use Check (admin))".into()
+            }
             State::Unavailable(Unavailable::Unsupported(w)) => format!("no SMART data: {w}"),
-            State::Unavailable(Unavailable::VirtualOrNoDevice) => "virtual or missing device: no SMART".into(),
+            State::Unavailable(Unavailable::VirtualOrNoDevice) => {
+                "virtual or missing device: no SMART".into()
+            }
             State::Unavailable(Unavailable::Error(e)) => format!("could not read: {e}"),
         }
     }
@@ -132,7 +138,15 @@ impl Report {
 
 /// Read-only smartctl arguments. `dtype` is smartctl's `-d` value ("auto" omits the option).
 pub fn build_args(dev_path: &str, dtype: &str) -> Vec<String> {
-    let mut a: Vec<String> = vec!["-j".into(), "-i".into(), "-H".into(), "-A".into(), "-c".into(), "-l".into(), "error".into()];
+    let mut a: Vec<String> = vec![
+        "-j".into(),
+        "-i".into(),
+        "-H".into(),
+        "-A".into(),
+        "-c".into(),
+        "-l".into(),
+        "error".into(),
+    ];
     if dtype != "auto" {
         a.push("-d".into());
         a.push(dtype.into());
@@ -146,11 +160,25 @@ pub fn smartctl_path() -> Option<PathBuf> {
         // test hook: point at a fake executable that prints canned output
         return Some(PathBuf::from(p));
     }
-    crate::linux::which("smartctl").or_else(|| ["/usr/sbin/smartctl", "/sbin/smartctl", "/usr/local/sbin/smartctl"].iter().map(PathBuf::from).find(|p| p.exists()))
+    crate::linux::which("smartctl").or_else(|| {
+        [
+            "/usr/sbin/smartctl",
+            "/sbin/smartctl",
+            "/usr/local/sbin/smartctl",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .find(|p| p.exists())
+    })
 }
 
 fn valid_dev(dev: &str) -> bool {
-    !dev.is_empty() && dev.chars().all(|c| c.is_ascii_alphanumeric()) && std::path::Path::new(&format!("/sys/block/{dev}")).exists() || std::env::var_os("SYSMON_SMARTCTL").is_some() && dev.chars().all(|c| c.is_ascii_alphanumeric()) && !dev.is_empty()
+    !dev.is_empty()
+        && dev.chars().all(|c| c.is_ascii_alphanumeric())
+        && std::path::Path::new(&format!("/sys/block/{dev}")).exists()
+        || std::env::var_os("SYSMON_SMARTCTL").is_some()
+            && dev.chars().all(|c| c.is_ascii_alphanumeric())
+            && !dev.is_empty()
 }
 
 /// Check one block device. `elevated` runs smartctl through `pkexec` (only when the user asks for it).
@@ -164,7 +192,9 @@ pub fn check(dev: &str, elevated: bool) -> Report {
         r.state = State::Unavailable(Unavailable::NotInstalled);
         return r;
     };
-    let link = std::fs::read_link(format!("/sys/block/{dev}")).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    let link = std::fs::read_link(format!("/sys/block/{dev}"))
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let transport = Transport::of(dev, &link);
     // USB bridges often need an explicit SAT pass-through; try it only after the plain attempt says "unknown".
     let mut types = vec!["auto"];
@@ -177,9 +207,18 @@ pub fn check(dev: &str, elevated: bool) -> Report {
         let args = build_args(&path, t);
         debug_assert!(is_read_only(&args));
         let out = if elevated {
-            Command::new("pkexec").arg(&sc).args(&args).env("LC_ALL", "C").stdin(std::process::Stdio::null()).output()
+            Command::new("pkexec")
+                .arg(&sc)
+                .args(&args)
+                .env("LC_ALL", "C")
+                .stdin(std::process::Stdio::null())
+                .output()
         } else {
-            Command::new(&sc).args(&args).env("LC_ALL", "C").stdin(std::process::Stdio::null()).output()
+            Command::new(&sc)
+                .args(&args)
+                .env("LC_ALL", "C")
+                .stdin(std::process::Stdio::null())
+                .output()
         };
         let out = match out {
             Ok(o) => o,
@@ -188,11 +227,18 @@ pub fn check(dev: &str, elevated: bool) -> Report {
                 return last;
             }
         };
-        if elevated && out.status.code() == Some(126) || out.status.code() == Some(127) && elevated {
-            last.state = State::Unavailable(Unavailable::Error("authentication was cancelled or refused".into()));
+        if elevated && out.status.code() == Some(126) || out.status.code() == Some(127) && elevated
+        {
+            last.state = State::Unavailable(Unavailable::Error(
+                "authentication was cancelled or refused".into(),
+            ));
             return last;
         }
-        let mut rep = parse(dev, &String::from_utf8_lossy(&out.stdout), out.status.code().unwrap_or(-1));
+        let mut rep = parse(
+            dev,
+            &String::from_utf8_lossy(&out.stdout),
+            out.status.code().unwrap_or(-1),
+        );
         rep.device_type = t.into();
         rep.elevated = elevated;
         let retry = matches!(&rep.state, State::Unavailable(Unavailable::Unsupported(_)));
@@ -206,8 +252,25 @@ pub fn check(dev: &str, elevated: bool) -> Report {
 
 /// True when none of the arguments can change drive state.
 pub fn is_read_only(args: &[String]) -> bool {
-    const FORBIDDEN: [&str; 14] = ["-s", "--smart", "-t", "--test", "-X", "--abort", "-C", "--captive", "--set", "-o", "--offlineauto", "-S", "--saveauto", "--security"];
-    !args.iter().any(|a| FORBIDDEN.contains(&a.as_str()) || a.starts_with("--set=") || a.starts_with("--security="))
+    const FORBIDDEN: [&str; 14] = [
+        "-s",
+        "--smart",
+        "-t",
+        "--test",
+        "-X",
+        "--abort",
+        "-C",
+        "--captive",
+        "--set",
+        "-o",
+        "--offlineauto",
+        "-S",
+        "--saveauto",
+        "--security",
+    ];
+    !args.iter().any(|a| {
+        FORBIDDEN.contains(&a.as_str()) || a.starts_with("--set=") || a.starts_with("--security=")
+    })
 }
 
 fn u(v: &Value) -> Option<u64> {
@@ -218,15 +281,34 @@ fn u(v: &Value) -> Option<u64> {
 pub fn parse(dev: &str, json: &str, exit: i32) -> Report {
     let mut r = Report::empty(dev);
     let Ok(j) = serde_json::from_str::<Value>(json) else {
-        r.state = State::Unavailable(Unavailable::Error(if json.trim().is_empty() { "smartctl produced no output".into() } else { "unparsable smartctl output".into() }));
+        r.state = State::Unavailable(Unavailable::Error(if json.trim().is_empty() {
+            "smartctl produced no output".into()
+        } else {
+            "unparsable smartctl output".into()
+        }));
         return r;
     };
-    let messages: Vec<String> = j["smartctl"]["messages"].as_array().map(|a| a.iter().filter_map(|m| m["string"].as_str().map(str::to_string)).collect()).unwrap_or_default();
+    let messages: Vec<String> = j["smartctl"]["messages"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|m| m["string"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
     let msg_text = messages.join(" | ");
     let lower = msg_text.to_lowercase();
-    let exit = if exit < 0 { j["smartctl"]["exit_status"].as_i64().unwrap_or(0) as i32 } else { exit };
+    let exit = if exit < 0 {
+        j["smartctl"]["exit_status"].as_i64().unwrap_or(0) as i32
+    } else {
+        exit
+    };
 
-    r.model = j["model_name"].as_str().or_else(|| j["scsi_model_name"].as_str()).unwrap_or("").to_string();
+    r.model = j["model_name"]
+        .as_str()
+        .or_else(|| j["scsi_model_name"].as_str())
+        .unwrap_or("")
+        .to_string();
     r.serial = j["serial_number"].as_str().unwrap_or("").to_string();
     r.firmware = j["firmware_version"].as_str().unwrap_or("").to_string();
     r.temperature_c = j["temperature"]["current"].as_i64();
@@ -235,7 +317,11 @@ pub fn parse(dev: &str, json: &str, exit: i32) -> Report {
     let smart_supported = j["smart_support"]["available"].as_bool();
     let smart_enabled = j["smart_support"]["enabled"].as_bool();
     if smart_supported == Some(true) {
-        r.capabilities.push(if smart_enabled == Some(false) { "SMART supported (disabled)".into() } else { "SMART".into() });
+        r.capabilities.push(if smart_enabled == Some(false) {
+            "SMART supported (disabled)".into()
+        } else {
+            "SMART".into()
+        });
     }
     if j["ata_smart_data"]["capabilities"]["self_tests_supported"].as_bool() == Some(true) {
         r.capabilities.push("self-test".into());
@@ -262,8 +348,12 @@ pub fn parse(dev: &str, json: &str, exit: i32) -> Report {
                 198 => r.uncorrectable = raw,
                 199 => r.crc_errors = raw,
                 // normalized "life remaining" attributes: 177 wear leveling (Samsung), 231 SSD life left, 233 media wearout (Intel)
-                177 | 231 | 233 if r.wear_used_pct.is_none() => r.wear_used_pct = norm.filter(|n| *n <= 100).map(|n| 100 - n as u8),
-                190 | 194 if r.temperature_c.is_none() => r.temperature_c = a["raw"]["value"].as_i64().map(|v| v & 0xff),
+                177 | 231 | 233 if r.wear_used_pct.is_none() => {
+                    r.wear_used_pct = norm.filter(|n| *n <= 100).map(|n| 100 - n as u8)
+                }
+                190 | 194 if r.temperature_c.is_none() => {
+                    r.temperature_c = a["raw"]["value"].as_i64().map(|v| v & 0xff)
+                }
                 _ => {}
             }
         }
@@ -298,16 +388,37 @@ pub fn parse(dev: &str, json: &str, exit: i32) -> Report {
 
     // ---- could we read anything?
     let passed = j["smart_status"]["passed"].as_bool();
-    let got_data = passed.is_some() || r.temperature_c.is_some() || j["ata_smart_attributes"].is_object() || nv.is_object();
+    let got_data = passed.is_some()
+        || r.temperature_c.is_some()
+        || j["ata_smart_attributes"].is_object()
+        || nv.is_object();
     if !got_data {
-        let why = if exit & 2 != 0 && (lower.contains("permission denied") || lower.contains("operation not permitted") || lower.contains("open device")) {
+        let why = if exit & 2 != 0
+            && (lower.contains("permission denied")
+                || lower.contains("operation not permitted")
+                || lower.contains("open device"))
+        {
             Unavailable::PermissionDenied
-        } else if lower.contains("unknown usb bridge") || lower.contains("unsupported") || lower.contains("not supported") || lower.contains("smart support is: unavailable") || lower.contains("unable to detect device type") || smart_supported == Some(false) {
-            Unavailable::Unsupported(if msg_text.is_empty() { "device does not support SMART".into() } else { msg_text.clone() })
+        } else if lower.contains("unknown usb bridge")
+            || lower.contains("unsupported")
+            || lower.contains("not supported")
+            || lower.contains("smart support is: unavailable")
+            || lower.contains("unable to detect device type")
+            || smart_supported == Some(false)
+        {
+            Unavailable::Unsupported(if msg_text.is_empty() {
+                "device does not support SMART".into()
+            } else {
+                msg_text.clone()
+            })
         } else if lower.contains("no such device") || lower.contains("no such file") {
             Unavailable::VirtualOrNoDevice
         } else {
-            Unavailable::Error(if msg_text.is_empty() { format!("smartctl exit status {exit}") } else { msg_text.clone() })
+            Unavailable::Error(if msg_text.is_empty() {
+                format!("smartctl exit status {exit}")
+            } else {
+                msg_text.clone()
+            })
         };
         r.state = State::Unavailable(why);
         return r;
@@ -315,19 +426,34 @@ pub fn parse(dev: &str, json: &str, exit: i32) -> Report {
 
     // ---- warnings from counters (these are advisories, not failure)
     if r.reallocated.unwrap_or(0) > 0 {
-        r.warnings.push(format!("{} reallocated sectors", r.reallocated.unwrap_or(0)));
+        r.warnings.push(format!(
+            "{} reallocated sectors",
+            r.reallocated.unwrap_or(0)
+        ));
     }
     if r.pending.unwrap_or(0) > 0 {
-        r.warnings.push(format!("{} sectors pending reallocation", r.pending.unwrap_or(0)));
+        r.warnings.push(format!(
+            "{} sectors pending reallocation",
+            r.pending.unwrap_or(0)
+        ));
     }
     if r.uncorrectable.unwrap_or(0) > 0 {
-        r.warnings.push(format!("{} offline-uncorrectable sectors", r.uncorrectable.unwrap_or(0)));
+        r.warnings.push(format!(
+            "{} offline-uncorrectable sectors",
+            r.uncorrectable.unwrap_or(0)
+        ));
     }
     if r.crc_errors.unwrap_or(0) > 0 {
-        r.warnings.push(format!("{} interface CRC errors (check the cable)", r.crc_errors.unwrap_or(0)));
+        r.warnings.push(format!(
+            "{} interface CRC errors (check the cable)",
+            r.crc_errors.unwrap_or(0)
+        ));
     }
     if r.media_errors.unwrap_or(0) > 0 {
-        r.warnings.push(format!("{} media/data-integrity errors", r.media_errors.unwrap_or(0)));
+        r.warnings.push(format!(
+            "{} media/data-integrity errors",
+            r.media_errors.unwrap_or(0)
+        ));
     }
     if let Some(w) = r.wear_used_pct {
         if w >= 90 {
@@ -344,32 +470,44 @@ pub fn parse(dev: &str, json: &str, exit: i32) -> Report {
             r.warnings.push(format!("temperature {t} °C is high"));
         }
     }
-    if exit & 0x40 != 0 || j["ata_smart_error_log"]["summary"]["count"].as_u64().unwrap_or(0) > 0 {
-        r.warnings.push("the drive's error log contains entries".into());
+    if exit & 0x40 != 0
+        || j["ata_smart_error_log"]["summary"]["count"]
+            .as_u64()
+            .unwrap_or(0)
+            > 0
+    {
+        r.warnings
+            .push("the drive's error log contains entries".into());
     }
     if exit & 0x20 != 0 {
-        r.warnings.push("an attribute was at or below its threshold in the past".into());
+        r.warnings
+            .push("an attribute was at or below its threshold in the past".into());
     }
     if exit & 0x80 != 0 {
         r.warnings.push("the self-test log contains errors".into());
     }
     if smart_enabled == Some(false) {
-        r.warnings.push("SMART is supported but disabled in the drive firmware".into());
+        r.warnings
+            .push("SMART is supported but disabled in the drive firmware".into());
     }
 
-    let failing = passed == Some(false) || exit & 0x08 != 0 || exit & 0x10 != 0 && passed != Some(true);
+    let failing =
+        passed == Some(false) || exit & 0x08 != 0 || exit & 0x10 != 0 && passed != Some(true);
     r.state = if failing {
         State::Failing
     } else if passed.is_none() && r.warnings.is_empty() && !nv.is_object() {
         // attributes but no overall verdict
-        State::Unavailable(Unavailable::Unsupported("the drive gives no overall health verdict".into()))
+        State::Unavailable(Unavailable::Unsupported(
+            "the drive gives no overall health verdict".into(),
+        ))
     } else if !r.warnings.is_empty() {
         State::Warning
     } else {
         State::Healthy
     };
     if failing && passed == Some(false) {
-        r.warnings.insert(0, "the drive's own SMART self-assessment is FAILED".into());
+        r.warnings
+            .insert(0, "the drive's own SMART self-assessment is FAILED".into());
     }
     r
 }
@@ -404,7 +542,10 @@ mod tests {
     fn healthy_sata_ssd() {
         let r = parse("sda", ATA_OK, 0);
         assert_eq!(r.state, State::Healthy);
-        assert_eq!((r.temperature_c, r.power_on_hours, r.power_cycles), (Some(34), Some(12345), Some(321)));
+        assert_eq!(
+            (r.temperature_c, r.power_on_hours, r.power_cycles),
+            (Some(34), Some(12345), Some(321))
+        );
         assert_eq!(r.wear_used_pct, Some(3), "100 - normalized 97");
         assert_eq!(r.reallocated, Some(0));
         assert!(r.warnings.is_empty());
@@ -437,10 +578,24 @@ mod tests {
     fn nvme_wear_and_spare() {
         let r = parse("nvme0n1", NVME_OK, 0);
         assert_eq!(r.state, State::Healthy);
-        assert_eq!((r.wear_used_pct, r.spare_pct, r.unsafe_shutdowns, r.temperature_c), (Some(3), Some(100), Some(12), Some(41)));
+        assert_eq!(
+            (
+                r.wear_used_pct,
+                r.spare_pct,
+                r.unsafe_shutdowns,
+                r.temperature_c
+            ),
+            (Some(3), Some(100), Some(12), Some(41))
+        );
         let w = parse("nvme0n1", NVME_SPARE, 0);
         assert_eq!(w.state, State::Warning);
-        assert!(w.warnings.iter().any(|x| x.contains("spare below threshold")) && w.warnings.iter().any(|x| x.contains("95%")) && w.warnings.iter().any(|x| x.contains("media")));
+        assert!(
+            w.warnings
+                .iter()
+                .any(|x| x.contains("spare below threshold"))
+                && w.warnings.iter().any(|x| x.contains("95%"))
+                && w.warnings.iter().any(|x| x.contains("media"))
+        );
     }
 
     #[test]
@@ -449,10 +604,22 @@ mod tests {
         assert_eq!(p.state, State::Unavailable(Unavailable::PermissionDenied));
         assert_eq!(p.kind(), Kind::Inactive);
         assert!(!p.headline().to_lowercase().contains("fail"));
-        assert!(matches!(parse("sdb", USB_UNKNOWN, 1).state, State::Unavailable(Unavailable::Unsupported(_))));
-        assert!(matches!(parse("mmcblk0", NO_SMART, 4).state, State::Unavailable(Unavailable::Unsupported(_))));
-        assert!(matches!(parse("sda", "", 1).state, State::Unavailable(Unavailable::Error(_))));
-        assert!(matches!(parse("sda", "not json", 1).state, State::Unavailable(Unavailable::Error(_))));
+        assert!(matches!(
+            parse("sdb", USB_UNKNOWN, 1).state,
+            State::Unavailable(Unavailable::Unsupported(_))
+        ));
+        assert!(matches!(
+            parse("mmcblk0", NO_SMART, 4).state,
+            State::Unavailable(Unavailable::Unsupported(_))
+        ));
+        assert!(matches!(
+            parse("sda", "", 1).state,
+            State::Unavailable(Unavailable::Error(_))
+        ));
+        assert!(matches!(
+            parse("sda", "not json", 1).state,
+            State::Unavailable(Unavailable::Error(_))
+        ));
     }
 
     #[test]
@@ -471,8 +638,20 @@ mod tests {
     #[test]
     fn transport_detection() {
         assert_eq!(Transport::of("nvme0n1", ""), Transport::Nvme);
-        assert_eq!(Transport::of("sdb", "../devices/pci0000:00/usb2/2-1/host6/target6:0:0/6:0:0:0/block/sdb"), Transport::Usb);
-        assert_eq!(Transport::of("sda", "../devices/pci0000:00/0000:00:17.0/ata1/host0/block/sda"), Transport::Sata);
+        assert_eq!(
+            Transport::of(
+                "sdb",
+                "../devices/pci0000:00/usb2/2-1/host6/target6:0:0/6:0:0:0/block/sdb"
+            ),
+            Transport::Usb
+        );
+        assert_eq!(
+            Transport::of(
+                "sda",
+                "../devices/pci0000:00/0000:00:17.0/ata1/host0/block/sda"
+            ),
+            Transport::Sata
+        );
         assert_eq!(Transport::of("mmcblk0", ""), Transport::Mmc);
     }
 
@@ -483,7 +662,11 @@ mod tests {
         let d = std::env::temp_dir().join(format!("sysmon-smart-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let fake = d.join("smartctl");
-        std::fs::write(&fake, format!("#!/bin/sh\ncat <<'EOF'\n{NVME_OK}\nEOF\nexit 0\n")).unwrap();
+        std::fs::write(
+            &fake,
+            format!("#!/bin/sh\ncat <<'EOF'\n{NVME_OK}\nEOF\nexit 0\n"),
+        )
+        .unwrap();
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
         unsafe { std::env::set_var("SYSMON_SMARTCTL", &fake) };
         let r = check("nvme0n1", false);

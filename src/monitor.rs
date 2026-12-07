@@ -38,7 +38,10 @@ pub struct Sampler {
 
 impl Sampler {
     pub fn snapshot(&self) -> Arc<Snapshot> {
-        self.shared.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.shared
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 }
 
@@ -60,7 +63,12 @@ pub fn start(wake: impl Fn() + Send + 'static, cfg: Arc<Config>) -> Sampler {
     let handle = std::thread::Builder::new()
         .name("sampler".into())
         .spawn(move || {
-            let (mut cs, mut ns, mut ss, mut ps) = (cpu::CpuSampler::default(), network::NetSampler::default(), storage::StorageSampler::default(), processes::ProcSampler::default());
+            let (mut cs, mut ns, mut ss, mut ps) = (
+                cpu::CpuSampler::default(),
+                network::NetSampler::default(),
+                storage::StorageSampler::default(),
+                processes::ProcSampler::default(),
+            );
             let mut work = Snapshot::default();
             let mut tick = 0u64;
             while !st.is_set() {
@@ -75,22 +83,32 @@ pub fn start(wake: impl Fn() + Send + 'static, cfg: Arc<Config>) -> Sampler {
                     ps.sample(&mut work.procs);
                 }
                 if tick % 10 == 0 {
-                    work.hostname = crate::linux::read_trim("/proc/sys/kernel/hostname").unwrap_or_default();
-                    work.kernel = crate::linux::read_trim("/proc/sys/kernel/osrelease").unwrap_or_default();
+                    work.hostname =
+                        crate::linux::read_trim("/proc/sys/kernel/hostname").unwrap_or_default();
+                    work.kernel =
+                        crate::linux::read_trim("/proc/sys/kernel/osrelease").unwrap_or_default();
                 }
-                work.uptime = crate::linux::read_trim("/proc/uptime").and_then(|s| s.split('.').next()?.parse().ok()).unwrap_or(0);
+                work.uptime = crate::linux::read_trim("/proc/uptime")
+                    .and_then(|s| s.split('.').next()?.parse().ok())
+                    .unwrap_or(0);
                 work.ready = true;
                 *shared.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(work.clone());
                 wake();
                 tick += 1;
-                let iv = Duration::from_millis(cfg.interval_ms.load(Ordering::Relaxed).clamp(250, 10_000));
+                let iv = Duration::from_millis(
+                    cfg.interval_ms.load(Ordering::Relaxed).clamp(250, 10_000),
+                );
                 if st.sleep(iv.saturating_sub(t0.elapsed())) {
                     break;
                 }
             }
         })
         .expect("spawn sampler");
-    Sampler { shared: out, stop, handle: Some(handle) }
+    Sampler {
+        shared: out,
+        stop,
+        handle: Some(handle),
+    }
 }
 
 #[cfg(test)]
@@ -100,7 +118,10 @@ mod tests {
     /// Dropping the handle must wake the sampler out of its (long) sleep and join it promptly.
     #[test]
     fn sampler_stops_promptly_and_publishes() {
-        let cfg = Arc::new(Config { interval_ms: 10_000.into(), history: 30.into() });
+        let cfg = Arc::new(Config {
+            interval_ms: 10_000.into(),
+            history: 30.into(),
+        });
         let s = start(|| {}, cfg);
         let t = std::time::Instant::now();
         while !s.snapshot().ready && t.elapsed() < Duration::from_secs(5) {
@@ -109,7 +130,11 @@ mod tests {
         assert!(s.snapshot().ready, "first snapshot published");
         let t = std::time::Instant::now();
         drop(s);
-        assert!(t.elapsed() < Duration::from_secs(2), "joined in {:?} despite a 10 s interval", t.elapsed());
+        assert!(
+            t.elapsed() < Duration::from_secs(2),
+            "joined in {:?} despite a 10 s interval",
+            t.elapsed()
+        );
     }
 
     #[test]

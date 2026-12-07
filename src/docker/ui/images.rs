@@ -1,13 +1,13 @@
 //! Images: list with usage and flags (dangling, outdated, duplicate tags), pull, remove, layers, inspect.
-use super::{age, hscroll, matches, ord, search, sort_header, Confirm, DockerUi, Tab};
-use crate::docker::api::{short_id, valid_image_ref, HistoryEntry, Image};
+use super::{Confirm, DockerUi, Tab, age, hscroll, matches, ord, search, sort_header};
+use crate::docker::api::{HistoryEntry, Image, short_id, valid_image_ref};
 use crate::docker::cleanup::Selection;
-use crate::linux::{human_bytes, spawn, Kind};
+use crate::linux::{Kind, human_bytes, spawn};
 use crate::theme::{self, pal};
 use eframe::egui::{self, RichText, Ui};
 use egui_extras::{Column, TableBuilder};
 use serde_json::Value;
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{Receiver, channel};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Col {
@@ -42,7 +42,19 @@ pub(super) struct State {
 
 impl Default for State {
     fn default() -> Self {
-        Self { q: String::new(), filter: Filter::All, sort: (Col::Size, false), selected: None, pull: String::new(), pull_rx: None, pull_progress: None, pull_line: String::new(), detail_rx: None, detail: None, show_inspect: false }
+        Self {
+            q: String::new(),
+            filter: Filter::All,
+            sort: (Col::Size, false),
+            selected: None,
+            pull: String::new(),
+            pull_rx: None,
+            pull_progress: None,
+            pull_line: String::new(),
+            detail_rx: None,
+            detail: None,
+            show_inspect: false,
+        }
     }
 }
 
@@ -84,16 +96,29 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
     }
     theme::container(ui, "Pull an image", |ui| {
         ui.horizontal_wrapped(|ui| {
-            let r = ui.add(egui::TextEdit::singleline(&mut d.im.pull).hint_text("nginx:1.27-alpine, ghcr.io/org/app:v1, registry:5000/img").desired_width(380.0));
+            let r = ui.add(
+                egui::TextEdit::singleline(&mut d.im.pull)
+                    .hint_text("nginx:1.27-alpine, ghcr.io/org/app:v1, registry:5000/img")
+                    .desired_width(380.0),
+            );
             let busy = d.im.pull_rx.is_some();
             let valid = valid_image_ref(d.im.pull.trim());
-            let go = ui.add_enabled(!busy && valid, egui::Button::new("Pull")).clicked() || (valid && !busy && r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+            let go = ui
+                .add_enabled(!busy && valid, egui::Button::new("Pull"))
+                .clicked()
+                || (valid
+                    && !busy
+                    && r.lost_focus()
+                    && ui.input(|i| i.key_pressed(egui::Key::Enter)));
             if !d.im.pull.trim().is_empty() && !valid {
                 super::kind_text(ui, Kind::Error, "not a valid image reference");
             }
             if busy {
                 ui.spinner();
-                ui.add(egui::Label::new(RichText::new(&d.im.pull_line).monospace().size(12.0)).truncate());
+                ui.add(
+                    egui::Label::new(RichText::new(&d.im.pull_line).monospace().size(12.0))
+                        .truncate(),
+                );
             }
             if go {
                 if let Some(e) = d.engine() {
@@ -108,7 +133,8 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
                             ctx2.request_repaint();
                         });
                         crate::docker::audit::record("image pull", &r, &res);
-                        res.map(|_| format!("Pulled {r}")).map_err(|e| e.to_string())
+                        res.map(|_| format!("Pulled {r}"))
+                            .map_err(|e| e.to_string())
                     }));
                 }
             }
@@ -117,20 +143,46 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
     });
     ui.add_space(8.0);
     let users = inv.image_users();
-    let running: std::collections::HashSet<&str> = inv.containers.iter().filter(|c| !c.is_stopped()).map(|c| c.image_id.as_str()).collect();
+    let running: std::collections::HashSet<&str> = inv
+        .containers
+        .iter()
+        .filter(|c| !c.is_stopped())
+        .map(|c| c.image_id.as_str())
+        .collect();
     let flags = super::super::image_flags(&inv.images);
     ui.horizontal_wrapped(|ui| {
         search(ui, &mut d.im.q, "Search repository, tag or ID");
-        for (f, l) in [(Filter::All, "All"), (Filter::InUse, "In use"), (Filter::Unused, "Unused"), (Filter::Dangling, "Dangling"), (Filter::Outdated, "Older versions")] {
+        for (f, l) in [
+            (Filter::All, "All"),
+            (Filter::InUse, "In use"),
+            (Filter::Unused, "Unused"),
+            (Filter::Dangling, "Dangling"),
+            (Filter::Outdated, "Older versions"),
+        ] {
             ui.selectable_value(&mut d.im.filter, f, l);
         }
         ui.add_space(12.0);
-        if ui.button("Prune dangling images...").on_hover_text("Opens a cleanup preview first").clicked() {
-            d.cl.preset(Selection { dangling_images: true, ..Default::default() });
+        if ui
+            .button("Prune dangling images...")
+            .on_hover_text("Opens a cleanup preview first")
+            .clicked()
+        {
+            d.cl.preset(Selection {
+                dangling_images: true,
+                ..Default::default()
+            });
             d.tab = Tab::Cleanup;
         }
-        if ui.button("Remove unused images...").on_hover_text("Opens a cleanup preview first").clicked() {
-            d.cl.preset(Selection { dangling_images: true, unused_images: true, ..Default::default() });
+        if ui
+            .button("Remove unused images...")
+            .on_hover_text("Opens a cleanup preview first")
+            .clicked()
+        {
+            d.cl.preset(Selection {
+                dangling_images: true,
+                unused_images: true,
+                ..Default::default()
+            });
             d.tab = Tab::Cleanup;
         }
     });
@@ -214,11 +266,22 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
                         ui.label(age(i.created));
                     });
                     row.col(|ui| {
-                        let u = users.get(i.id.as_str()).map(|v| v.join(", ")).unwrap_or_default();
+                        let u = users
+                            .get(i.id.as_str())
+                            .map(|v| v.join(", "))
+                            .unwrap_or_default();
                         if u.is_empty() {
                             ui.label(RichText::new("unused").color(p.text_dim));
                         } else {
-                            super::kind_text(ui, if running.contains(i.id.as_str()) { Kind::Success } else { Kind::Info }, &u);
+                            super::kind_text(
+                                ui,
+                                if running.contains(i.id.as_str()) {
+                                    Kind::Success
+                                } else {
+                                    Kind::Info
+                                },
+                                &u,
+                            );
                         }
                     });
                     row.col(|ui| {
@@ -244,17 +307,53 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
     if let Some(id) = clicked {
         d.im.selected = Some(id);
     }
-    let Some(img) = d.im.selected.clone().and_then(|id| inv.images.iter().find(|i| i.id == id).cloned()) else { return };
+    let Some(img) =
+        d.im.selected
+            .clone()
+            .and_then(|id| inv.images.iter().find(|i| i.id == id).cloned())
+    else {
+        return;
+    };
     ui.add_space(8.0);
     let used_by = users.get(img.id.as_str()).cloned().unwrap_or_default();
     let in_running = running.contains(img.id.as_str());
-    theme::container(ui, &format!("Image {}", img.tags().first().copied().unwrap_or(short_id(&img.id))), |ui| {
-        theme::kv(ui, "ID", img.id.clone());
-        theme::kv(ui, "Tags", if img.tags().is_empty() { "none (dangling)".into() } else { img.tags().join(", ") });
-        theme::kv(ui, "Digests", img.repo_digests.join(", "));
-        theme::kv(ui, "Size", format!("{} (unique {})", human_bytes(img.size.max(0) as u64), human_bytes((img.size - img.shared_size.max(0)).max(0) as u64)));
-        theme::kv(ui, "Used by", if used_by.is_empty() { "no container".into() } else { used_by.join(", ") });
-        ui.horizontal_wrapped(|ui| {
+    theme::container(
+        ui,
+        &format!(
+            "Image {}",
+            img.tags().first().copied().unwrap_or(short_id(&img.id))
+        ),
+        |ui| {
+            theme::kv(ui, "ID", img.id.clone());
+            theme::kv(
+                ui,
+                "Tags",
+                if img.tags().is_empty() {
+                    "none (dangling)".into()
+                } else {
+                    img.tags().join(", ")
+                },
+            );
+            theme::kv(ui, "Digests", img.repo_digests.join(", "));
+            theme::kv(
+                ui,
+                "Size",
+                format!(
+                    "{} (unique {})",
+                    human_bytes(img.size.max(0) as u64),
+                    human_bytes((img.size - img.shared_size.max(0)).max(0) as u64)
+                ),
+            );
+            theme::kv(
+                ui,
+                "Used by",
+                if used_by.is_empty() {
+                    "no container".into()
+                } else {
+                    used_by.join(", ")
+                },
+            );
+            ui.horizontal_wrapped(|ui| {
             for t in img.tags() {
                 if ui.add_enabled(!in_running || img.tags().len() > 1, egui::Button::new(format!("Untag {t}"))).clicked() {
                     let (t, id) = (t.to_string(), img.id.clone());
@@ -315,32 +414,52 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
                 }
             }
         });
-        if d.im.detail_rx.is_some() {
-            ui.spinner();
-        }
-        if let Some((id, r)) = &d.im.detail {
-            if *id == img.id {
-                match r {
-                    Ok((hist, v)) => {
-                        ui.label(RichText::new(format!("{} layers", hist.len())).strong());
-                        egui::ScrollArea::vertical().id_salt("dk_layers").max_height(260.0).show(ui, |ui| {
-                            egui::Grid::new("dk_layers_g").striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
-                                for h in hist {
-                                    ui.label(human_bytes(h.size.max(0) as u64));
-                                    ui.label(age(h.created));
-                                    ui.add(egui::Label::new(RichText::new(h.created_by.replace("/bin/sh -c #(nop) ", "").chars().take(160).collect::<String>()).monospace().size(12.0)).truncate());
-                                    ui.end_row();
-                                }
-                            });
-                        });
-                        ui.checkbox(&mut d.im.show_inspect, "Show full inspection (JSON)");
-                        if d.im.show_inspect {
-                            super::json_box(ui, "dk_iinspect", v);
+            if d.im.detail_rx.is_some() {
+                ui.spinner();
+            }
+            if let Some((id, r)) = &d.im.detail {
+                if *id == img.id {
+                    match r {
+                        Ok((hist, v)) => {
+                            ui.label(RichText::new(format!("{} layers", hist.len())).strong());
+                            egui::ScrollArea::vertical()
+                                .id_salt("dk_layers")
+                                .max_height(260.0)
+                                .show(ui, |ui| {
+                                    egui::Grid::new("dk_layers_g")
+                                        .striped(true)
+                                        .spacing([14.0, 4.0])
+                                        .show(ui, |ui| {
+                                            for h in hist {
+                                                ui.label(human_bytes(h.size.max(0) as u64));
+                                                ui.label(age(h.created));
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(
+                                                            h.created_by
+                                                                .replace("/bin/sh -c #(nop) ", "")
+                                                                .chars()
+                                                                .take(160)
+                                                                .collect::<String>(),
+                                                        )
+                                                        .monospace()
+                                                        .size(12.0),
+                                                    )
+                                                    .truncate(),
+                                                );
+                                                ui.end_row();
+                                            }
+                                        });
+                                });
+                            ui.checkbox(&mut d.im.show_inspect, "Show full inspection (JSON)");
+                            if d.im.show_inspect {
+                                super::json_box(ui, "dk_iinspect", v);
+                            }
                         }
+                        Err(e) => theme::status(ui, Kind::Error, e),
                     }
-                    Err(e) => theme::status(ui, Kind::Error, e),
                 }
             }
-        }
-    });
+        },
+    );
 }

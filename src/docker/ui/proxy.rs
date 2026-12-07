@@ -3,7 +3,7 @@
 use super::{Confirm, DockerUi};
 use crate::app::Notices;
 use crate::docker::config::{self, ProxyScheme, ProxySet, ProxyUrl};
-use crate::linux::{parse_port, spawn, valid_host, Kind};
+use crate::linux::{Kind, parse_port, spawn, valid_host};
 use crate::theme::{self, pal};
 use eframe::egui::{self, RichText, Ui};
 use std::sync::mpsc::Receiver;
@@ -18,11 +18,21 @@ struct Entry {
 
 impl Entry {
     fn new(scheme: ProxyScheme) -> Self {
-        Self { on: false, scheme, host: String::new(), port: String::new() }
+        Self {
+            on: false,
+            scheme,
+            host: String::new(),
+            port: String::new(),
+        }
     }
     fn set(&mut self, url: &str) -> Option<ProxyUrl> {
         let u = ProxyUrl::parse(url).ok()?;
-        *self = Entry { on: true, scheme: u.scheme, host: u.host.clone(), port: u.port.to_string() };
+        *self = Entry {
+            on: true,
+            scheme: u.scheme,
+            host: u.host.clone(),
+            port: u.port.to_string(),
+        };
         Some(u)
     }
 }
@@ -61,7 +71,11 @@ impl Default for State {
             to_daemon: true,
             to_client: false,
             enabled: true,
-            e: [Entry::new(ProxyScheme::Http), Entry::new(ProxyScheme::Http), Entry::new(ProxyScheme::Socks5)],
+            e: [
+                Entry::new(ProxyScheme::Http),
+                Entry::new(ProxyScheme::Http),
+                Entry::new(ProxyScheme::Socks5),
+            ],
             no_proxy: "localhost,127.0.0.1,::1".into(),
             user: String::new(),
             password: String::new(),
@@ -136,7 +150,11 @@ impl State {
 
     fn load(&mut self, ctx: &egui::Context) {
         if self.load_rx.is_none() {
-            self.load_rx = Some(spawn(ctx, || Loaded { daemon: config::read_daemon_json().map(|(m, _)| config::daemon_proxies(&m)), client: config::client_proxies(), dropins: config::systemd_proxy_dropins() }));
+            self.load_rx = Some(spawn(ctx, || Loaded {
+                daemon: config::read_daemon_json().map(|(m, _)| config::daemon_proxies(&m)),
+                client: config::client_proxies(),
+                dropins: config::systemd_proxy_dropins(),
+            }));
         }
     }
 
@@ -147,11 +165,32 @@ impl State {
                 continue;
             }
             if !valid_host(e.host.trim()) {
-                return Err(format!("{}: '{}' is not a valid host", NAMES[i], e.host.trim()));
+                return Err(format!(
+                    "{}: '{}' is not a valid host",
+                    NAMES[i],
+                    e.host.trim()
+                ));
             }
             let port = parse_port(&e.port).ok_or(format!("{}: port must be 1-65535", NAMES[i]))?;
-            let pw = if self.password.is_empty() { self.kept_pw.clone() } else { self.password.clone() };
-            v.push((i, ProxyUrl { scheme: e.scheme, host: e.host.trim().to_string(), port, user: self.user.trim().to_string(), password: if self.user.trim().is_empty() { String::new() } else { pw } }));
+            let pw = if self.password.is_empty() {
+                self.kept_pw.clone()
+            } else {
+                self.password.clone()
+            };
+            v.push((
+                i,
+                ProxyUrl {
+                    scheme: e.scheme,
+                    host: e.host.trim().to_string(),
+                    port,
+                    user: self.user.trim().to_string(),
+                    password: if self.user.trim().is_empty() {
+                        String::new()
+                    } else {
+                        pw
+                    },
+                },
+            ));
         }
         Ok(v)
     }
@@ -160,7 +199,16 @@ impl State {
         if !self.enabled {
             return Ok(ProxySet::default());
         }
-        let mut s = ProxySet { no_proxy: self.no_proxy.split(',').map(str::trim).filter(|x| !x.is_empty()).collect::<Vec<_>>().join(","), ..Default::default() };
+        let mut s = ProxySet {
+            no_proxy: self
+                .no_proxy
+                .split(',')
+                .map(str::trim)
+                .filter(|x| !x.is_empty())
+                .collect::<Vec<_>>()
+                .join(","),
+            ..Default::default()
+        };
         for (i, u) in self.urls()? {
             *[&mut s.http, &mut s.https, &mut s.all][i] = u.to_url();
         }
@@ -180,7 +228,12 @@ fn show_set(ui: &mut Ui, title: &str, s: &Result<ProxySet, String>) {
         }
         Ok(s) => {
             let m = s.masked();
-            for (k, v) in [("HTTP_PROXY", m.http), ("HTTPS_PROXY", m.https), ("ALL_PROXY", m.all), ("NO_PROXY", m.no_proxy)] {
+            for (k, v) in [
+                ("HTTP_PROXY", m.http),
+                ("HTTPS_PROXY", m.https),
+                ("ALL_PROXY", m.all),
+                ("NO_PROXY", m.no_proxy),
+            ] {
                 if !v.is_empty() {
                     theme::kv(ui, k, v);
                 }
@@ -198,7 +251,11 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
     }
     if d.px.restart_needed {
         theme::container(ui, "Restart required", |ui| {
-            theme::status(ui, Kind::Warning, "The daemon reads daemon.json only at start. The new proxy is used after Docker restarts.");
+            theme::status(
+                ui,
+                Kind::Warning,
+                "The daemon reads daemon.json only at start. The new proxy is used after Docker restarts.",
+            );
             if theme::primary_button(ui, "Restart Docker...").clicked() {
                 super::daemon::ask_restart(d);
             }
@@ -210,17 +267,46 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
             ui.spinner();
             return;
         };
-        show_set(ui, "Daemon (/etc/docker/daemon.json) — pulls, pushes, registry logins", &l.daemon);
+        show_set(
+            ui,
+            "Daemon (/etc/docker/daemon.json) — pulls, pushes, registry logins",
+            &l.daemon,
+        );
         if let Some(i) = &d.inv {
             if !i.info.http_proxy.is_empty() || !i.info.https_proxy.is_empty() {
-                ui.label(RichText::new(format!("In effect now (reported by the daemon): http={} https={} no_proxy={}", i.info.http_proxy, i.info.https_proxy, i.info.no_proxy)).color(p.text_dim).small());
+                ui.label(
+                    RichText::new(format!(
+                        "In effect now (reported by the daemon): http={} https={} no_proxy={}",
+                        i.info.http_proxy, i.info.https_proxy, i.info.no_proxy
+                    ))
+                    .color(p.text_dim)
+                    .small(),
+                );
             }
         }
         ui.add_space(4.0);
-        show_set(ui, &format!("Containers and builds ({})", config::client_config_path().display()), &l.client);
+        show_set(
+            ui,
+            &format!(
+                "Containers and builds ({})",
+                config::client_config_path().display()
+            ),
+            &l.client,
+        );
         if !l.dropins.is_empty() {
             ui.add_space(4.0);
-            theme::note(ui, Kind::Warning, &format!("The Docker service also gets proxy variables from systemd drop-ins:\n{}\nConfigure the proxy in one place only; remove the drop-in (then `systemctl daemon-reload`) if you manage it here.", l.dropins.iter().map(|(f, x)| format!("{f}: {x}")).collect::<Vec<_>>().join("\n")));
+            theme::note(
+                ui,
+                Kind::Warning,
+                &format!(
+                    "The Docker service also gets proxy variables from systemd drop-ins:\n{}\nConfigure the proxy in one place only; remove the drop-in (then `systemctl daemon-reload`) if you manage it here.",
+                    l.dropins
+                        .iter()
+                        .map(|(f, x)| format!("{f}: {x}"))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                ),
+            );
         }
         if ui.small_button("Reload").clicked() {
             d.px.loaded = None;
@@ -231,7 +317,10 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
     let mut test = false;
     theme::container(ui, "Edit proxy", |ui| {
         let s = &mut d.px;
-        ui.checkbox(&mut s.enabled, "Use a proxy (turn off to remove the proxy settings from the selected scopes)");
+        ui.checkbox(
+            &mut s.enabled,
+            "Use a proxy (turn off to remove the proxy settings from the selected scopes)",
+        );
         ui.add_enabled_ui(s.enabled, |ui| {
             egui::Grid::new("dk_px").num_columns(5).spacing([10.0, 8.0]).show(ui, |ui| {
                 for h in ["", "Variable", "Type", "Host", "Port"] {
@@ -269,13 +358,24 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
         ui.label(RichText::new("Apply to").strong());
         ui.checkbox(&mut s.to_daemon, "Docker daemon — image pulls/pushes and registry access (needs administrator authentication and a daemon restart; ALL_PROXY is not supported by the daemon)");
         ui.checkbox(&mut s.to_client, "Containers and builds — variables the docker CLI injects into new containers and builds (your user, no restart)");
-        ui.label(RichText::new("SOCKS5 works for the daemon and most tools; HTTPS means TLS to the proxy itself.").color(p.text_dim).small());
+        ui.label(
+            RichText::new(
+                "SOCKS5 works for the daemon and most tools; HTTPS means TLS to the proxy itself.",
+            )
+            .color(p.text_dim)
+            .small(),
+        );
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             ui.label("Test through the proxy to");
             ui.add(egui::TextEdit::singleline(&mut s.test_host).desired_width(200.0));
             ui.label(":443");
-            test = ui.add_enabled(s.enabled && s.test_rx.is_none(), egui::Button::new("Test connectivity")).clicked();
+            test = ui
+                .add_enabled(
+                    s.enabled && s.test_rx.is_none(),
+                    egui::Button::new("Test connectivity"),
+                )
+                .clicked();
             if s.test_rx.is_some() {
                 ui.spinner();
             }
@@ -290,14 +390,28 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
             theme::note(ui, Kind::Error, e);
         }
         ui.add_space(4.0);
-        apply = ui.add_enabled((s.to_daemon || s.to_client) && s.apply_rx.is_empty(), egui::Button::new(RichText::new("Apply...").strong())).clicked();
+        apply = ui
+            .add_enabled(
+                (s.to_daemon || s.to_client) && s.apply_rx.is_empty(),
+                egui::Button::new(RichText::new("Apply...").strong()),
+            )
+            .clicked();
     });
     if test {
         match d.px.urls() {
             Ok(urls) if !urls.is_empty() => {
                 let host = d.px.test_host.trim().to_string();
                 d.px.tests.clear();
-                d.px.test_rx = Some(spawn(&ctx, move || urls.into_iter().map(|(i, u)| (format!("{} ({})", NAMES[i], u.masked()), config::test_proxy(&u, &host, 443))).collect()));
+                d.px.test_rx = Some(spawn(&ctx, move || {
+                    urls.into_iter()
+                        .map(|(i, u)| {
+                            (
+                                format!("{} ({})", NAMES[i], u.masked()),
+                                config::test_proxy(&u, &host, 443),
+                            )
+                        })
+                        .collect()
+                }));
             }
             Ok(_) => d.px.error = Some("Enable at least one proxy entry to test".into()),
             Err(e) => d.px.error = Some(e),
@@ -312,16 +426,34 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
             }
         };
         let (to_daemon, to_client) = (d.px.to_daemon, d.px.to_client);
-        let daemon_set = ProxySet { all: String::new(), ..set.clone() };
-        if let Err(e) = set.validate(false).and_then(|_| if to_daemon { daemon_set.validate(true) } else { Ok(()) }) {
+        let daemon_set = ProxySet {
+            all: String::new(),
+            ..set.clone()
+        };
+        if let Err(e) = set.validate(false).and_then(|_| {
+            if to_daemon {
+                daemon_set.validate(true)
+            } else {
+                Ok(())
+            }
+        }) {
             d.px.error = Some(e);
             return;
         }
         d.px.error = None;
         let m = set.masked();
-        let mut lines = vec![if set.is_empty() { "Remove the proxy settings from:".to_string() } else { "Set:".to_string() }];
+        let mut lines = vec![if set.is_empty() {
+            "Remove the proxy settings from:".to_string()
+        } else {
+            "Set:".to_string()
+        }];
         if !set.is_empty() {
-            for (k, v) in [("HTTP_PROXY", &m.http), ("HTTPS_PROXY", &m.https), ("ALL_PROXY", &m.all), ("NO_PROXY", &m.no_proxy)] {
+            for (k, v) in [
+                ("HTTP_PROXY", &m.http),
+                ("HTTPS_PROXY", &m.https),
+                ("ALL_PROXY", &m.all),
+                ("NO_PROXY", &m.no_proxy),
+            ] {
                 if !v.is_empty() {
                     lines.push(format!("  {k} = {v}"));
                 }
@@ -329,24 +461,50 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
             lines.push("in:".into());
         }
         if to_daemon {
-            lines.push(format!("• the Docker daemon ({}), merged with the existing settings{}", config::DAEMON_JSON, if set.all.is_empty() { "" } else { " (ALL_PROXY is left out: the daemon does not support it)" }));
+            lines.push(format!(
+                "• the Docker daemon ({}), merged with the existing settings{}",
+                config::DAEMON_JSON,
+                if set.all.is_empty() {
+                    ""
+                } else {
+                    " (ALL_PROXY is left out: the daemon does not support it)"
+                }
+            ));
         }
         if to_client {
-            lines.push(format!("• {} (only the proxies.default entry changes)", config::client_config_path().display()));
+            lines.push(format!(
+                "• {} (only the proxies.default entry changes)",
+                config::client_config_path().display()
+            ));
         }
         if to_daemon {
-            lines.push("A backup of daemon.json is taken first. Docker must be restarted afterwards.".into());
+            lines.push(
+                "A backup of daemon.json is taken first. Docker must be restarted afterwards."
+                    .into(),
+            );
         }
         d.ask(Confirm {
             title: "Apply Docker proxy?".into(),
             lines,
-            warning: if to_daemon { Some("Writing daemon.json asks for administrator authentication (PolicyKit).".into()) } else { None },
+            warning: if to_daemon {
+                Some(
+                    "Writing daemon.json asks for administrator authentication (PolicyKit).".into(),
+                )
+            } else {
+                None
+            },
             button: "Apply".into(),
             danger: false,
             typed: None,
             input: String::new(),
             then: Box::new(move |d, ctx| {
-                let summary = format!("http={} https={} all={} no_proxy={}", !set.http.is_empty(), !set.https.is_empty(), !set.all.is_empty(), !set.no_proxy.is_empty());
+                let summary = format!(
+                    "http={} https={} all={} no_proxy={}",
+                    !set.http.is_empty(),
+                    !set.https.is_empty(),
+                    !set.all.is_empty(),
+                    !set.no_proxy.is_empty()
+                );
                 if to_client {
                     let (s, sm) = (set.clone(), summary.clone());
                     d.px.apply_rx.push(spawn(ctx, move || {
@@ -359,7 +517,10 @@ pub(super) fn show(d: &mut DockerUi, ui: &mut Ui) {
                     d.px.apply_rx.push(spawn(ctx, move || {
                         // merge into the file as it is now, not as it was when the page loaded
                         let r = config::read_daemon_json().and_then(|(cur, _)| {
-                            let m = config::merge(&cur, &[("proxies", config::daemon_proxy_change(&daemon_set))]);
+                            let m = config::merge(
+                                &cur,
+                                &[("proxies", config::daemon_proxy_change(&daemon_set))],
+                            );
                             config::apply_daemon_json(&config::pretty(&m), "proxy change")
                         });
                         crate::docker::audit::record("proxy: daemon.json", &summary, &r);

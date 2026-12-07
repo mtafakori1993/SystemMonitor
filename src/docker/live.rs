@@ -2,7 +2,7 @@
 //! Two plain threads publish an immutable `Arc<LiveState>` (pointer swap under a mutex, no lock held
 //! across I/O), following the rules in docs/ARCHITECTURE.md. Dropping `Live` stops and joins both.
 use super::api::{Engine, Event};
-use crate::linux::{push, Stop};
+use crate::linux::{Stop, push};
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -69,7 +69,10 @@ pub struct Counters {
 }
 
 fn u(v: &Value, path: &[&str]) -> u64 {
-    path.iter().try_fold(v, |v, k| v.get(*k)).and_then(Value::as_u64).unwrap_or(0)
+    path.iter()
+        .try_fold(v, |v, k| v.get(*k))
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
 }
 
 /// Extract counters from a `/containers/{id}/stats` document (cgroup v1 and v2).
@@ -83,11 +86,20 @@ pub fn counters(v: &Value) -> Counters {
         ..Default::default()
     };
     if c.online == 0 {
-        c.online = v.pointer("/cpu_stats/cpu_usage/percpu_usage").and_then(Value::as_array).map(|a| a.len() as u64).unwrap_or(1).max(1);
+        c.online = v
+            .pointer("/cpu_stats/cpu_usage/percpu_usage")
+            .and_then(Value::as_array)
+            .map(|a| a.len() as u64)
+            .unwrap_or(1)
+            .max(1);
     }
     // what `docker stats` shows: usage minus reclaimable page cache
     let usage = u(v, &["memory_stats", "usage"]);
-    let cache = v.pointer("/memory_stats/stats/inactive_file").or_else(|| v.pointer("/memory_stats/stats/total_inactive_file")).and_then(Value::as_u64).unwrap_or(0);
+    let cache = v
+        .pointer("/memory_stats/stats/inactive_file")
+        .or_else(|| v.pointer("/memory_stats/stats/total_inactive_file"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
     c.mem = usage.saturating_sub(cache);
     if let Some(n) = v.get("networks").and_then(Value::as_object) {
         for i in n.values() {
@@ -95,10 +107,18 @@ pub fn counters(v: &Value) -> Counters {
             c.net_tx += u(i, &["tx_bytes"]);
         }
     }
-    if let Some(a) = v.pointer("/blkio_stats/io_service_bytes_recursive").and_then(Value::as_array) {
+    if let Some(a) = v
+        .pointer("/blkio_stats/io_service_bytes_recursive")
+        .and_then(Value::as_array)
+    {
         for e in a {
             let n = e.get("value").and_then(Value::as_u64).unwrap_or(0);
-            match e.get("op").and_then(Value::as_str).map(str::to_ascii_lowercase).as_deref() {
+            match e
+                .get("op")
+                .and_then(Value::as_str)
+                .map(str::to_ascii_lowercase)
+                .as_deref()
+            {
                 Some("read") => c.blk_r += n,
                 Some("write") => c.blk_w += n,
                 _ => {}
@@ -112,7 +132,11 @@ pub fn counters(v: &Value) -> Counters {
 pub fn cpu_pct(prev: &Counters, cur: &Counters) -> f32 {
     let dc = cur.cpu_total.saturating_sub(prev.cpu_total) as f64;
     let ds = cur.system.saturating_sub(prev.system) as f64;
-    if ds <= 0.0 || dc <= 0.0 { 0.0 } else { (dc / ds * cur.online as f64 * 100.0) as f32 }
+    if ds <= 0.0 || dc <= 0.0 {
+        0.0
+    } else {
+        (dc / ds * cur.online as f64 * 100.0) as f32
+    }
 }
 
 pub struct Live {
@@ -129,11 +153,41 @@ pub struct Live {
 impl Live {
     pub fn start(engine: Engine, wake: impl Fn() + Send + Sync + 'static) -> Live {
         let wake = Arc::new(wake);
-        let mut l = Live { stop: Arc::new(Stop::default()), state: Arc::default(), touched: Arc::default(), epoch: Instant::now(), generation: Arc::default(), cancel: Arc::default(), threads: vec![] };
-        let (stop, state, touched, epoch, e2, w2) = (l.stop.clone(), l.state.clone(), l.touched.clone(), l.epoch, engine.clone(), wake.clone());
-        l.threads.push(std::thread::Builder::new().name("docker-stats".into()).spawn(move || stats_loop(e2, stop, state, touched, epoch, w2)).expect("spawn"));
-        let (stop, state, generation, cancel) = (l.stop.clone(), l.state.clone(), l.generation.clone(), l.cancel.clone());
-        l.threads.push(std::thread::Builder::new().name("docker-events".into()).spawn(move || events_loop(engine, stop, state, generation, cancel, wake)).expect("spawn"));
+        let mut l = Live {
+            stop: Arc::new(Stop::default()),
+            state: Arc::default(),
+            touched: Arc::default(),
+            epoch: Instant::now(),
+            generation: Arc::default(),
+            cancel: Arc::default(),
+            threads: vec![],
+        };
+        let (stop, state, touched, epoch, e2, w2) = (
+            l.stop.clone(),
+            l.state.clone(),
+            l.touched.clone(),
+            l.epoch,
+            engine.clone(),
+            wake.clone(),
+        );
+        l.threads.push(
+            std::thread::Builder::new()
+                .name("docker-stats".into())
+                .spawn(move || stats_loop(e2, stop, state, touched, epoch, w2))
+                .expect("spawn"),
+        );
+        let (stop, state, generation, cancel) = (
+            l.stop.clone(),
+            l.state.clone(),
+            l.generation.clone(),
+            l.cancel.clone(),
+        );
+        l.threads.push(
+            std::thread::Builder::new()
+                .name("docker-events".into())
+                .spawn(move || events_loop(engine, stop, state, generation, cancel, wake))
+                .expect("spawn"),
+        );
         l
     }
 
@@ -143,7 +197,8 @@ impl Live {
 
     /// Called while a Docker page is visible; stats polling pauses otherwise.
     pub fn touch(&self) {
-        self.touched.store(self.epoch.elapsed().as_millis() as u64, Ordering::Relaxed);
+        self.touched
+            .store(self.epoch.elapsed().as_millis() as u64, Ordering::Relaxed);
     }
 
     pub fn clear_events(&self) {
@@ -170,20 +225,46 @@ fn update(state: &Mutex<Arc<LiveState>>, f: impl FnOnce(&mut LiveState)) {
     *g = Arc::new(s);
 }
 
-fn stats_loop(engine: Engine, stop: Arc<Stop>, state: Arc<Mutex<Arc<LiveState>>>, touched: Arc<AtomicU64>, epoch: Instant, wake: Arc<dyn Fn() + Send + Sync>) {
+fn stats_loop(
+    engine: Engine,
+    stop: Arc<Stop>,
+    state: Arc<Mutex<Arc<LiveState>>>,
+    touched: Arc<AtomicU64>,
+    epoch: Instant,
+    wake: Arc<dyn Fn() + Send + Sync>,
+) {
     let mut prev: HashMap<String, (Counters, Instant)> = HashMap::new();
     loop {
-        let idle = epoch.elapsed().as_millis() as u64 > touched.load(Ordering::Relaxed) + IDLE_AFTER.as_millis() as u64;
+        let idle = epoch.elapsed().as_millis() as u64
+            > touched.load(Ordering::Relaxed) + IDLE_AFTER.as_millis() as u64;
         if !idle {
             // all I/O happens here, without the state lock
             let res = engine.containers().map(|list| {
-                list.into_iter().filter(|c| c.state == "running").filter_map(|c| engine.stats_once(&c.id).ok().map(|v| (c.id.clone(), c.name(), counters(&v), Instant::now()))).collect::<Vec<_>>()
+                list.into_iter()
+                    .filter(|c| c.state == "running")
+                    .filter_map(|c| {
+                        engine
+                            .stats_once(&c.id)
+                            .ok()
+                            .map(|v| (c.id.clone(), c.name(), counters(&v), Instant::now()))
+                    })
+                    .collect::<Vec<_>>()
             });
             match res {
                 Ok(samples) => {
                     let mut out = HashMap::new();
                     for (id, name, cur, t) in samples {
-                        let mut s = CStats { name, mem: cur.mem, mem_limit: cur.mem_limit, net_rx: cur.net_rx, net_tx: cur.net_tx, blk_read: cur.blk_r, blk_write: cur.blk_w, pids: cur.pids, ..Default::default() };
+                        let mut s = CStats {
+                            name,
+                            mem: cur.mem,
+                            mem_limit: cur.mem_limit,
+                            net_rx: cur.net_rx,
+                            net_tx: cur.net_tx,
+                            blk_read: cur.blk_r,
+                            blk_write: cur.blk_w,
+                            pids: cur.pids,
+                            ..Default::default()
+                        };
                         if let Some((p, pt)) = prev.get(&id) {
                             let dt = t.duration_since(*pt).as_secs_f64().max(0.001);
                             s.cpu_pct = cpu_pct(p, &cur);
@@ -208,8 +289,16 @@ fn stats_loop(engine: Engine, stop: Arc<Stop>, state: Arc<Mutex<Arc<LiveState>>>
                             push(&mut h.blk_r, s.blk_read_bps as f32, HIST);
                             push(&mut h.blk_w, s.blk_write_bps as f32, HIST);
                         }
-                        push(&mut st.total_cpu, out.values().map(|s| s.cpu_pct).sum(), HIST);
-                        push(&mut st.total_mem, out.values().map(|s| s.mem as f32).sum(), HIST);
+                        push(
+                            &mut st.total_cpu,
+                            out.values().map(|s| s.cpu_pct).sum(),
+                            HIST,
+                        );
+                        push(
+                            &mut st.total_mem,
+                            out.values().map(|s| s.mem as f32).sum(),
+                            HIST,
+                        );
                         st.stats = out;
                     });
                 }
@@ -223,7 +312,14 @@ fn stats_loop(engine: Engine, stop: Arc<Stop>, state: Arc<Mutex<Arc<LiveState>>>
     }
 }
 
-fn events_loop(engine: Engine, stop: Arc<Stop>, state: Arc<Mutex<Arc<LiveState>>>, generation: Arc<AtomicU64>, cancel: Arc<Mutex<Option<super::http::Canceller>>>, wake: Arc<dyn Fn() + Send + Sync>) {
+fn events_loop(
+    engine: Engine,
+    stop: Arc<Stop>,
+    state: Arc<Mutex<Arc<LiveState>>>,
+    generation: Arc<AtomicU64>,
+    cancel: Arc<Mutex<Option<super::http::Canceller>>>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+) {
     // first connection replays the last hour from the engine's buffer; reconnects continue from the last event
     let mut since = crate::linux::now_secs().saturating_sub(3600);
     let mut last_nano = 0i64;
@@ -246,7 +342,9 @@ fn events_loop(engine: Engine, stop: Arc<Stop>, state: Arc<Mutex<Arc<LiveState>>
                         Ok(0) | Err(_) => break,
                         Ok(_) => {}
                     }
-                    let Ok(ev) = serde_json::from_str::<Event>(line.trim()) else { continue };
+                    let Ok(ev) = serde_json::from_str::<Event>(line.trim()) else {
+                        continue;
+                    };
                     // a reconnect re-requests the last second; skip what was already seen
                     if ev.time_nano != 0 && ev.time_nano <= last_nano {
                         continue;
@@ -265,7 +363,9 @@ fn events_loop(engine: Engine, stop: Arc<Stop>, state: Arc<Mutex<Arc<LiveState>>
                     wake();
                 }
                 if !stop.is_set() {
-                    update(&state, |st| st.events_error = Some("event stream closed; reconnecting".into()));
+                    update(&state, |st| {
+                        st.events_error = Some("event stream closed; reconnecting".into())
+                    });
                 }
             }
             Err(e) => update(&state, |st| st.events_error = Some(e.to_string())),
