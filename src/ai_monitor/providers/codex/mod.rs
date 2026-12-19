@@ -291,15 +291,24 @@ fn positive_not_logged_in(st: &ProviderStatus) -> bool {
         && st.availability.usable()
 }
 
-fn discovery_exe() -> (Option<PathBuf>, Vec<PathBuf>) {
-    let exe = crate::linux::which("codex");
-    let markers = vec![
+fn discovery_exe() -> (Option<PathBuf>, Vec<PathBuf>, bool) {
+    let candidate = crate::ai_monitor::executable::first(
+        "codex",
+        crate::ai_monitor::executable::configured(ProviderId::Codex).as_deref(),
+    );
+    let mut markers = vec![
         crate::linux::home().join(".npm-global/bin/codex"),
         crate::linux::home().join(".local/bin/codex"),
         crate::linux::home().join(".opencode/bin/codex"),
         PathBuf::from("/usr/local/lib/node_modules/@openai/codex"),
     ];
-    (exe, markers)
+    if let Some(c) = candidate {
+        if c.in_path {
+            markers.clear();
+        }
+        return (Some(c.path), markers, c.in_path);
+    }
+    (None, markers, false)
 }
 
 impl crate::ai_monitor::provider::Provider for CodexProvider {
@@ -348,21 +357,45 @@ impl crate::ai_monitor::provider::Provider for CodexProvider {
     }
 
     fn discover(&mut self) -> ProviderStatus {
-        let (exe, markers) = discovery_exe();
-        let avail = install_state(exe.clone(), &markers);
+        let (exe, markers, in_path) = discovery_exe();
+        // PATH membership comes from the resolver (symlink-aware); a canonicalized
+        // path must never be compared against `which()` output directly.
+        let avail = if exe.is_some() {
+            if in_path {
+                Availability::Available
+            } else {
+                Availability::InstalledNotInPath
+            }
+        } else {
+            install_state(None, &markers)
+        };
         if !avail.usable() {
             let st = base_status(avail, None, exe, None, Support::Unavailable);
             self.status = Some(st.clone());
             return st;
         }
         let exe = exe.unwrap_or_else(|| PathBuf::from("codex"));
-        let version = util::run_trim(
+        // A failed probe is classified explicitly: permission problems are never
+        // reported as a missing installation (Section 22.1 / 4).
+        let version = match util::run_trim(
             &exe.to_string_lossy(),
             &["--version"],
             std::time::Duration::from_secs(10),
-        )
-        .ok()
-        .and_then(|o| parse_version(&o));
+        ) {
+            Ok(o) => parse_version(&o),
+            Err(e) => {
+                let st = base_status(
+                    Availability::from_exec_error(e),
+                    None,
+                    Some(exe),
+                    None,
+                    Support::Unavailable,
+                );
+                self.status = Some(st.clone());
+                self.refresh = false;
+                return st;
+            }
+        };
         let auth = util::run_trim_combined(
             &exe.to_string_lossy(),
             &["login", "status"],
@@ -370,13 +403,7 @@ impl crate::ai_monitor::provider::Provider for CodexProvider {
         )
         .ok()
         .and_then(|o| login_state(&o));
-        let st = base_status(
-            Availability::Available,
-            version,
-            Some(exe),
-            auth,
-            Support::Available,
-        );
+        let st = base_status(avail, version, Some(exe), auth, Support::Available);
         self.status = Some(st.clone());
         self.refresh = false;
         st

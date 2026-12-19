@@ -3,7 +3,13 @@ use super::*;
 use crate::charts::{self, Series};
 use std::collections::VecDeque;
 
-pub fn view(ui: &mut Ui, st: &mut AiUi, snap: &AiSnapshot) {
+pub fn view(
+    ui: &mut Ui,
+    st: &mut AiUi,
+    snap: &AiSnapshot,
+    worker: Option<&AiWorker>,
+    settings: &mut crate::settings::Settings,
+) {
     let p = pal(ui);
     let card = |ui: &mut Ui, title: &str, add: &mut dyn FnMut(&mut Ui)| {
         theme::container(ui, title, |ui| add(ui));
@@ -22,6 +28,7 @@ pub fn view(ui: &mut Ui, st: &mut AiUi, snap: &AiSnapshot) {
             };
             theme::container(ui, pv.name, |ui| {
                 avail_badge(ui, &pv.availability);
+                provider_actions(ui, st, pv, worker, settings);
                 theme::kv(
                     ui,
                     "Version",
@@ -57,7 +64,7 @@ pub fn view(ui: &mut Ui, st: &mut AiUi, snap: &AiSnapshot) {
 
     // current consumption + allowance
     card(ui, "Consumption now", &mut |ui| {
-        for t in &snap.totals {
+        for t in snap.totals_filtered(st.provider) {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(t.provider.as_str()).strong());
                 ui.label(format!(
@@ -115,7 +122,8 @@ pub fn view(ui: &mut Ui, st: &mut AiUi, snap: &AiSnapshot) {
         // keep the buffers alive for the lifetime of the chart call
         let mut buffers: Vec<VecDeque<f32>> = vec![];
         let colors = p.series;
-        for t in snap.totals.iter() {
+        let filtered = snap.totals_filtered(st.provider);
+        for t in &filtered {
             let data: VecDeque<f32> = snap
                 .usage_points
                 .iter()
@@ -128,11 +136,7 @@ pub fn view(ui: &mut Ui, st: &mut AiUi, snap: &AiSnapshot) {
         }
         for (i, b) in buffers.iter().enumerate() {
             series.push(Series {
-                name: snap
-                    .totals
-                    .get(i)
-                    .map(|t| t.provider.as_str())
-                    .unwrap_or("?"),
+                name: filtered.get(i).map(|t| t.provider.as_str()).unwrap_or("?"),
                 color: colors[i % colors.len()],
                 data: b,
             });

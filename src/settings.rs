@@ -50,6 +50,8 @@ pub struct AiSettings {
     pub notify_rate_limit: bool,
     /// Verbose collection diagnostics (a little more I/O and UI noise).
     pub verbose_diagnostics: bool,
+    pub codex_executable: Option<String>,
+    pub opencode_executable: Option<String>,
 }
 
 impl Default for AiSettings {
@@ -64,6 +66,8 @@ impl Default for AiSettings {
             notify_failures: true,
             notify_rate_limit: true,
             verbose_diagnostics: false,
+            codex_executable: None,
+            opencode_executable: None,
         }
     }
 }

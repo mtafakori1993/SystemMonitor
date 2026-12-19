@@ -4,7 +4,13 @@ use super::*;
 use crate::ai_monitor::onboarding;
 use crate::linux::Kind;
 
-pub fn view(ui: &mut Ui, st: &mut AiUi, snap: &AiSnapshot, worker: Option<&AiWorker>) {
+pub fn view(
+    ui: &mut Ui,
+    st: &mut AiUi,
+    snap: &AiSnapshot,
+    worker: Option<&AiWorker>,
+    settings: &mut crate::settings::Settings,
+) {
     for pv in &snap.providers {
         if st.provider.map(|s| pv.id != s).unwrap_or(false) {
             continue;
@@ -70,6 +76,7 @@ pub fn view(ui: &mut Ui, st: &mut AiUi, snap: &AiSnapshot, worker: Option<&AiWor
                 }
             },
         );
+        provider_actions(ui, st, pv, worker, settings);
         ui.add_space(8.0);
     }
     confirm_modal(ui, st, snap);
@@ -169,7 +176,52 @@ fn onboarding_panel(ui: &mut Ui, st: &mut AiUi, pv: &ProviderStatus, worker: Opt
         .find(|q| q.id() == pv.id);
     let Some(prov) = prov else { return };
     let ob = prov.onboarding();
-    theme::note(ui, Kind::Warning, &ob.missing_message);
+    // The "not installed" message is only true for NotInstalled; every other
+    // non-usable state must say what actually happened (Section 22.1).
+    match &pv.availability {
+        Availability::NotInstalled => theme::note(ui, Kind::Warning, &ob.missing_message),
+        Availability::DetectionInProgress => {
+            theme::note(ui, Kind::Info, "Detection in progress…");
+        }
+        Availability::InstalledNotInPath => theme::note(
+            ui,
+            Kind::Warning,
+            "The executable was found outside PATH. Use “Add to PATH” above or select it manually with “Browse Executable”.",
+        ),
+        Availability::PermissionDenied(m) => theme::note(
+            ui,
+            Kind::Warning,
+            &format!(
+                "Permission denied while running the executable: {m}. Check the file permissions."
+            ),
+        ),
+        Availability::ExecutionFailed(m) => theme::note(
+            ui,
+            Kind::Error,
+            &format!("The executable failed to run: {m}"),
+        ),
+        Availability::Misconfigured(m) => theme::note(
+            ui,
+            Kind::Warning,
+            &format!("Installed but misconfigured: {m}. Configuration files are listed below."),
+        ),
+        Availability::UnsupportedVersion(v) => theme::note(
+            ui,
+            Kind::Warning,
+            &format!("Installed, but version {v} is not supported. Update the provider."),
+        ),
+        Availability::DetectionFailed(m) => theme::note(
+            ui,
+            Kind::Error,
+            &format!("Detection failed: {m}. Use “Detect Agent” or “Fix Detection”."),
+        ),
+        Availability::NotAuthenticated => theme::note(
+            ui,
+            Kind::Warning,
+            "Installed, but authentication is required. Use the official authentication flow below.",
+        ),
+        Availability::Available | Availability::Running => {}
+    }
     ui.add_space(4.0);
     ui.label(RichText::new("Prerequisites:").strong());
     let mut listed = std::collections::BTreeSet::new();

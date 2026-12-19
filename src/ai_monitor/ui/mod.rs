@@ -19,6 +19,7 @@ use crate::settings::AiSettings;
 use crate::theme::{self, pal};
 use eframe::egui::{self, RichText, Ui};
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -60,6 +61,7 @@ pub struct AiUi {
     pub confirm_install: Option<(ProviderId, usize)>,
     /// Last action result shown as a toast on the Agents view.
     pub last_error: Option<(bool, String)>,
+    pub manual_executable: Option<ProviderId>,
     /// Notification bookkeeping (dedup + rate limit).
     seen_failures: HashSet<String>,
     last_rl_bucket: Option<(ProviderId, u64)>,
@@ -130,8 +132,9 @@ pub fn page(
     st: &mut AiUi,
     snap: &AiSnapshot,
     worker: Option<&AiWorker>,
-    ai: &mut AiSettings,
+    settings: &mut crate::settings::Settings,
 ) {
+    let ai = &mut settings.ai;
     let p = pal(ui);
     theme::page_title(
         ui,
@@ -202,8 +205,8 @@ pub fn page(
             });
     };
     match st.tab {
-        Tab::Overview => scroll(ui, &mut |ui| overview::view(ui, st, snap)),
-        Tab::Agents => scroll(ui, &mut |ui| agents::view(ui, st, snap, worker)),
+        Tab::Overview => scroll(ui, &mut |ui| overview::view(ui, st, snap, worker, settings)),
+        Tab::Agents => scroll(ui, &mut |ui| agents::view(ui, st, snap, worker, settings)),
         Tab::Sessions => scroll(ui, &mut |ui| sessions::view(ui, st, snap)),
         Tab::Observability => scroll(ui, &mut |ui| observability::view(ui, st, snap)),
         Tab::Resources => scroll(ui, &mut |ui| resources::view(ui, st, snap)),
@@ -219,6 +222,9 @@ fn avail_color(p: &theme::Palette, a: &Availability) -> eframe::egui::Color32 {
     match a {
         Availability::Running | Availability::Available => p.success,
         Availability::InstalledNotInPath | Availability::NotAuthenticated => p.warning,
+        Availability::DetectionInProgress => p.accent,
+        Availability::PermissionDenied(_) => p.warning,
+        Availability::ExecutionFailed(_) => p.danger,
         Availability::Misconfigured(_)
         | Availability::UnsupportedVersion(_)
         | Availability::DetectionFailed(_) => p.danger,
@@ -240,8 +246,130 @@ fn avail_text(a: &Availability) -> String {
         Availability::Misconfigured(m) => format!("misconfigured: {m}"),
         Availability::UnsupportedVersion(v) => format!("unsupported version {v}"),
         Availability::DetectionFailed(m) => format!("detection failed: {m}"),
+        Availability::PermissionDenied(m) => format!("permission denied: {m}"),
+        Availability::ExecutionFailed(m) => format!("execution failed: {m}"),
         other => other.label().to_string(),
     }
+}
+
+pub fn provider_actions(
+    ui: &mut Ui,
+    st: &mut AiUi,
+    pv: &ProviderStatus,
+    worker: Option<&AiWorker>,
+    settings: &mut crate::settings::Settings,
+) {
+    let configured = match pv.id {
+        ProviderId::Codex => settings.ai.codex_executable.clone(),
+        ProviderId::OpenCode => settings.ai.opencode_executable.clone(),
+    };
+    let name = pv.id.as_str();
+    ui.horizontal_wrapped(|ui| {
+        if ui.small_button("Detect Agent").clicked()
+            || ui.small_button("Refresh Detection").clicked()
+        {
+            let result = crate::ai_monitor::executable::first(name, configured.as_deref());
+            st.last_error = match result {
+                Some(c) => {
+                    set_executable(settings, pv.id, c.path.display().to_string());
+                    Some((
+                        true,
+                        format!("Detected {} at {}", pv.name, c.path.display()),
+                    ))
+                }
+                None => Some((
+                    false,
+                    format!("Could not find an executable for {}", pv.name),
+                )),
+            };
+            if let Some(w) = worker {
+                w.request_refresh();
+            }
+        }
+        let parent = pv
+            .exe
+            .as_deref()
+            .map(PathBuf::from)
+            .and_then(|p| p.parent().map(PathBuf::from));
+        let enabled =
+            parent.is_some() && matches!(pv.availability, Availability::InstalledNotInPath);
+        if ui
+            .add_enabled(enabled, egui::Button::new("Add to PATH"))
+            .clicked()
+        {
+            if let Some(dir) = parent {
+                st.last_error = Some(
+                    match crate::ai_monitor::executable::add_to_user_path(&dir) {
+                        Ok(file) => (
+                            true,
+                            format!("Added {} to PATH in {}", dir.display(), file.display()),
+                        ),
+                        Err(e) => (false, format!("PATH repair failed: {e}")),
+                    },
+                );
+                if let Some(w) = worker {
+                    w.request_refresh();
+                }
+            }
+        }
+        if ui.small_button("Fix Detection").clicked() {
+            st.last_error = match crate::ai_monitor::executable::first(name, configured.as_deref())
+            {
+                Some(c) => {
+                    set_executable(settings, pv.id, c.path.display().to_string());
+                    Some((
+                        true,
+                        format!("Detection repaired using {}", c.path.display()),
+                    ))
+                }
+                None => Some((false, "No executable candidate was found".into())),
+            };
+            if let Some(w) = worker {
+                w.request_refresh();
+            }
+        }
+        if ui.small_button("Browse Executable").clicked() {
+            st.manual_executable = Some(pv.id);
+        }
+        if ui.small_button("Verify Installation").clicked() {
+            let path = pv
+                .exe
+                .as_deref()
+                .map(Path::new)
+                .or_else(|| configured.as_deref().map(Path::new));
+            st.last_error = Some(match path {
+                Some(path) => crate::ai_monitor::executable::verify(path)
+                    .map(|v| (true, format!("Verified {}: {}", pv.name, v)))
+                    .unwrap_or_else(|e| (false, e)),
+                None => (false, "No executable has been selected".into()),
+            });
+        }
+    });
+    if st.manual_executable == Some(pv.id) {
+        let mut value = configured.unwrap_or_default();
+        ui.horizontal(|ui| {
+            ui.label("Executable path:");
+            ui.text_edit_singleline(&mut value);
+            if ui.button("Use path").clicked() && !value.is_empty() {
+                set_executable(settings, pv.id, value.clone());
+                if let Some(w) = worker {
+                    w.request_refresh();
+                }
+                st.manual_executable = None;
+            }
+            if ui.button("Cancel").clicked() {
+                st.manual_executable = None;
+            }
+        });
+    }
+}
+
+fn set_executable(settings: &mut crate::settings::Settings, id: ProviderId, value: String) {
+    match id {
+        ProviderId::Codex => settings.ai.codex_executable = Some(value),
+        ProviderId::OpenCode => settings.ai.opencode_executable = Some(value),
+    }
+    settings.save();
 }
 
 pub fn tokens(v: Option<u64>) -> String {

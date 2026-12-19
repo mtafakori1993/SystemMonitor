@@ -264,10 +264,33 @@ fn publish(state: &State, cfg: &AiConfig, store: Option<&Store>) -> Arc<AiSnapsh
     let storage = store
         .map(|s| s.stats(retention, max_mb * 1024 * 1024))
         .unwrap_or_default();
+    // Enabled providers that have not completed their first discovery yet get an
+    // explicit ⚪ "Detection in progress" placeholder instead of being invisible.
+    let mut providers = state.providers.clone();
+    for id in [ProviderId::Codex, ProviderId::OpenCode] {
+        if cfg.enabled(id) && !providers.iter().any(|p| p.id == id) {
+            providers.push(ProviderStatus {
+                id,
+                name: id.display_name(),
+                description: "Awaiting the first discovery pass…",
+                availability: Availability::DetectionInProgress,
+                version: None,
+                exe: None,
+                auth: None,
+                auth_support: Support::Unavailable,
+                capabilities: ProviderCapabilities::none_detected(),
+                security: SecurityInfo::default(),
+                diagnostics: vec![],
+                last_collection_secs: None,
+                last_error: None,
+                docs_url: "",
+            });
+        }
+    }
     Arc::new(AiSnapshot {
         schema: SCHEMA_VERSION,
         generated_secs: crate::linux::now_secs(),
-        providers: state.providers.clone(),
+        providers,
         sessions: state.sessions.clone(),
         events: state.events.clone(),
         tool_calls: state.tool_calls.clone(),

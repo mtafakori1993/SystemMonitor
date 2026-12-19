@@ -541,7 +541,7 @@ impl eframe::App for App {
                             &mut self.ai,
                             &snap,
                             self.ai_worker.as_ref(),
-                            &mut self.settings.ai,
+                            &mut self.settings,
                         );
                     }
                     Page::Settings => {

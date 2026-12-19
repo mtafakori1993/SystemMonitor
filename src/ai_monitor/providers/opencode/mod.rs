@@ -56,12 +56,18 @@ impl OpenCodeProvider {
 
 /// Binary discovery: PATH first, then the official install location.
 pub fn find_exe() -> (Option<PathBuf>, Availability) {
-    if let Some(p) = crate::linux::which("opencode") {
-        return (Some(p), Availability::Available);
-    }
-    let fallback = crate::linux::home().join(".opencode/bin/opencode");
-    if fallback.is_file() {
-        return (Some(fallback), Availability::InstalledNotInPath);
+    if let Some(c) = crate::ai_monitor::executable::first(
+        "opencode",
+        crate::ai_monitor::executable::configured(ProviderId::OpenCode).as_deref(),
+    ) {
+        return (
+            Some(c.path),
+            if c.in_path {
+                Availability::Available
+            } else {
+                Availability::InstalledNotInPath
+            },
+        );
     }
     (None, Availability::NotInstalled)
 }
@@ -606,15 +612,21 @@ impl crate::ai_monitor::provider::Provider for OpenCodeProvider {
     }
 
     fn discover(&mut self) -> ProviderStatus {
-        let (exe, avail) = find_exe();
+        let (exe, mut avail) = find_exe();
         let version = if avail.usable() {
             let exe = exe.clone().unwrap_or_else(|| "opencode".into());
-            util::run_trim(
+            match util::run_trim(
                 &exe.to_string_lossy(),
                 &["--version"],
                 std::time::Duration::from_secs(20),
-            )
-            .ok()
+            ) {
+                Ok(o) => Some(o),
+                Err(e) => {
+                    // permission problems and execution failures get explicit states
+                    avail = Availability::from_exec_error(e);
+                    None
+                }
+            }
         } else {
             None
         };

@@ -27,6 +27,13 @@ impl ProviderId {
             ProviderId::OpenCode => "opencode",
         }
     }
+    /// Human-readable provider name (used for pre-discovery placeholders).
+    pub fn display_name(self) -> &'static str {
+        match self {
+            ProviderId::Codex => "OpenAI Codex",
+            ProviderId::OpenCode => "OpenCode",
+        }
+    }
     pub fn parse(s: &str) -> Option<ProviderId> {
         match s.trim().to_ascii_lowercase().as_str() {
             "codex" => Some(ProviderId::Codex),
@@ -54,11 +61,14 @@ pub enum Support {
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Availability {
+    DetectionInProgress,
     NotInstalled,
     /// A binary exists outside PATH.
     InstalledNotInPath,
     Available,
     NotAuthenticated,
+    PermissionDenied(String),
+    ExecutionFailed(String),
     Misconfigured(String),
     UnsupportedVersion(String),
     DetectionFailed(String),
@@ -70,12 +80,25 @@ impl Availability {
     pub fn usable(&self) -> bool {
         matches!(self, Availability::Available | Availability::Running)
     }
+    /// Classify a failed `--version` probe: a permission problem is never reported
+    /// as a missing installation (Section 22.1), and any other execution failure
+    /// gets its own explicit state instead of silently degrading to "unknown".
+    pub fn from_exec_error(msg: String) -> Availability {
+        if msg.contains("Permission denied") || msg.contains("os error 13") {
+            Availability::PermissionDenied(msg)
+        } else {
+            Availability::ExecutionFailed(msg)
+        }
+    }
     pub fn label(&self) -> &'static str {
         match self {
+            Availability::DetectionInProgress => "Detection in progress",
             Availability::NotInstalled => "Not installed",
             Availability::InstalledNotInPath => "Installed, not in PATH",
             Availability::Available => "Available",
             Availability::NotAuthenticated => "Installed, not authenticated",
+            Availability::PermissionDenied(_) => "Permission denied",
+            Availability::ExecutionFailed(_) => "Execution failed",
             Availability::Misconfigured(_) => "Installed, misconfigured",
             Availability::UnsupportedVersion(_) => "Unsupported version",
             Availability::DetectionFailed(_) => "Detection failed",
@@ -455,6 +478,29 @@ pub struct ProviderCapabilities {
     pub historical: Support,
 }
 
+impl ProviderCapabilities {
+    /// Nothing verified yet — used for the pre-discovery placeholder so an
+    /// unknown provider never looks accidentally "supported".
+    pub fn none_detected() -> Self {
+        Self {
+            installation: Support::Unavailable,
+            version: Support::Unavailable,
+            auth_status: Support::Unavailable,
+            processes: Support::Unavailable,
+            sessions: Support::Unavailable,
+            events: Support::Unavailable,
+            token_usage: Support::Unavailable,
+            rate_limits: Support::Unavailable,
+            context_window: Support::Unavailable,
+            tool_calls: Support::Unavailable,
+            traces: Support::Unavailable,
+            costs: Support::Unavailable,
+            security_config: Support::Unavailable,
+            historical: Support::Unavailable,
+        }
+    }
+}
+
 /// One diagnostic line about collection health or data-source availability.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Diagnostic {
@@ -546,7 +592,7 @@ pub struct ModelUsage {
 /// Aggregate view of one provider's usage at a point in time. `usage` is the
 /// account-level measured total when the provider exposes one (OpenCode v2 `stats`),
 /// otherwise the sum over collected sessions.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct UsageTotals {
     pub provider: ProviderId,
     pub sessions: u64,
@@ -612,5 +658,99 @@ impl AiSnapshot {
     }
     pub fn rate_limit(&self, id: ProviderId) -> Option<&RateLimitSnapshot> {
         self.rate_limits.iter().find(|r| r.provider == id)
+    }
+    /// Totals restricted to the selected provider (None = all). One shared,
+    /// tested implementation so every view filters identically.
+    pub fn totals_filtered(&self, provider: Option<ProviderId>) -> Vec<&UsageTotals> {
+        self.totals
+            .iter()
+            .filter(|t| provider.map(|p| t.provider == p).unwrap_or(true))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn totals(provider: ProviderId) -> UsageTotals {
+        UsageTotals {
+            provider,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn totals_filtering_respects_provider_selection() {
+        let snap = AiSnapshot {
+            totals: vec![totals(ProviderId::Codex), totals(ProviderId::OpenCode)],
+            ..Default::default()
+        };
+        assert_eq!(snap.totals_filtered(None).len(), 2);
+        let codex_only = snap.totals_filtered(Some(ProviderId::Codex));
+        assert_eq!(codex_only.len(), 1);
+        assert_eq!(codex_only[0].provider, ProviderId::Codex);
+        assert!(
+            snap.totals_filtered(Some(ProviderId::OpenCode))
+                .iter()
+                .all(|t| t.provider == ProviderId::OpenCode)
+        );
+    }
+
+    #[test]
+    fn exec_error_classification_permission_vs_failure() {
+        assert!(matches!(
+            Availability::from_exec_error("codex: Permission denied (os error 13)".into()),
+            Availability::PermissionDenied(_)
+        ));
+        assert!(matches!(
+            Availability::from_exec_error("codex exited with signal 6".into()),
+            Availability::ExecutionFailed(_)
+        ));
+    }
+
+    #[test]
+    fn new_states_are_never_usable_and_labelled() {
+        for a in [
+            Availability::DetectionInProgress,
+            Availability::PermissionDenied("x".into()),
+            Availability::ExecutionFailed("x".into()),
+        ] {
+            assert!(!a.usable());
+            assert!(!a.label().is_empty());
+        }
+        assert_eq!(
+            Availability::DetectionInProgress.label(),
+            "Detection in progress"
+        );
+    }
+
+    #[test]
+    fn none_detected_marks_every_capability_unavailable() {
+        let caps = ProviderCapabilities::none_detected();
+        for s in [
+            caps.installation,
+            caps.version,
+            caps.auth_status,
+            caps.processes,
+            caps.sessions,
+            caps.events,
+            caps.token_usage,
+            caps.rate_limits,
+            caps.context_window,
+            caps.tool_calls,
+            caps.traces,
+            caps.costs,
+            caps.security_config,
+            caps.historical,
+        ] {
+            assert_eq!(s, Support::Unavailable);
+        }
+    }
+
+    #[test]
+    fn display_names_are_stable() {
+        assert_eq!(ProviderId::Codex.display_name(), "OpenAI Codex");
+        assert_eq!(ProviderId::OpenCode.display_name(), "OpenCode");
     }
 }

@@ -14,6 +14,7 @@
 //! module only — the rest of SystemMonitor is untouched.
 pub mod cli;
 pub mod collector;
+pub mod executable;
 pub mod models;
 pub mod onboarding;
 pub mod processes;

@@ -146,6 +146,8 @@ fn avail_label(a: &Availability) -> String {
         Availability::Misconfigured(m) => format!("misconfigured: {m}"),
         Availability::UnsupportedVersion(v) => format!("unsupported version: {v}"),
         Availability::DetectionFailed(m) => format!("detection failed: {m}"),
+        Availability::PermissionDenied(m) => format!("permission denied: {m}"),
+        Availability::ExecutionFailed(m) => format!("execution failed: {m}"),
         other => other.label().to_string(),
     }
 }
@@ -843,6 +845,9 @@ fn install_guidance(provider: Option<ProviderId>) -> i32 {
             Availability::DetectionFailed(reason) => {
                 println!("Installation detection failed: {}", reason)
             }
+            Availability::PermissionDenied(reason) => println!("Permission denied: {}", reason),
+            Availability::ExecutionFailed(reason) => println!("Execution failed: {}", reason),
+            Availability::DetectionInProgress => println!("Detection in progress"),
         }
         println!();
         println!("Prerequisites:");

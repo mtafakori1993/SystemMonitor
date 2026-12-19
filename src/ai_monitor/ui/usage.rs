@@ -113,11 +113,11 @@ fn rate_limits(ui: &mut Ui, st: &mut AiUi, snap: &AiSnapshot) {
     });
 }
 
-fn history(ui: &mut Ui, _st: &mut AiUi, snap: &AiSnapshot) {
+fn history(ui: &mut Ui, st: &mut AiUi, snap: &AiSnapshot) {
     let p = pal(ui);
     theme::container(ui, "Usage history (measured)", |ui| {
         let mut any = false;
-        for (i, t) in snap.totals.iter().enumerate() {
+        for (i, t) in snap.totals_filtered(st.provider).into_iter().enumerate() {
             let data: VecDeque<f32> = snap
                 .usage_points
                 .iter()
