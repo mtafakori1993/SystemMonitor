@@ -15,6 +15,8 @@ Audit of every execution path (all in `src/`):
 | `docker-stats` | `docker::live::Live::start` (first visit of the Docker page) | until `Live` drops | Engine API over the Unix socket (15 s timeouts), interruptible sleep | `Stop` flag; joined on drop; idles when no Docker page was shown for 6 s |
 | `docker-events` | same | until `Live` drops | `/events` stream (blocking read) | `Stop` flag + `Canceller` shuts the socket down; joined on drop |
 | `docker-logs`, `docker-exec` | Containers tab | while the log view / terminal is open | log stream / hijacked exec socket | socket shut down when the session is dropped |
+| `ai-collector` | `ai_monitor::collector::start` (GUI start when AI Monitor is enabled) | until the `AiWorker` drops (or `App::drop` sets `linux::shutdown()`) | provider CLIs (`codex`, `opencode`) under hard timeouts in their own process groups, `/proc` walk, JSONL appends; interruptible sleep | `Stop` flag + condvar; joined on drop; per-provider `catch_unwind` isolation and backoff; publishes immutable `Arc<AiSnapshot>` pointer swaps |
+| AI Monitor CLI one-shot | `--cli ai <cmd>` | one pass | same sources, synchronous | bounded timeouts on every spawned provider CLI |
 
 Rules the code follows:
 
@@ -54,6 +56,12 @@ See the header comment of `src/store.rs`. JSON files, written atomically, versio
 migrations, validated on load, locked for concurrent writers. SQLite was not adopted: the data is a few
 small documents written rarely; SQLite would add a C dependency (a problem for the static core build) with no
 measurable benefit.
+
+AI Monitor history follows the same philosophy (`src/ai_monitor/storage.rs`): bounded, append-heavy
+JSONL documents (one schema-versioned record per line, 0600, 0700 directory), compacted atomically with
+id-deduplication when the retention window or byte budget is exceeded, newest-first windowed reads that
+tolerate malformed and torn lines, explicit export and deletion. No database engine is introduced; OpenCode
+records are read through OpenCode's own supported CLI instead of embedding SQLite.
 
 ## Build flavors and the GUI split
 

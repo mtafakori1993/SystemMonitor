@@ -264,6 +264,39 @@ USB-unknown-bridge and no-SMART cases, and against the real `smartctl 7.4` on th
 reported as "needs permission", not as a failure). Not tested on real failing hardware, real USB bridges or SAS/RAID controllers
 (smartctl's `-d megaraid,N` etc. are not attempted). Virtual disks, eMMC and most USB flash drives have no SMART.
 
+## AI Monitor (AgentOps for AI coding agents)
+
+AI Monitor extends SystemMonitor into operational observability for AI agents — what an agent is doing,
+what it consumes, what it touched, what failed and what evidence exists. It is local-first, read-only and
+passive: it never modifies agent behavior, permissions or configuration, and never reads credentials or
+prompt/tool payload content.
+
+Providers: **OpenAI Codex** (structured rollout session files, session index, config.toml, `codex --version` /
+`login status`, /proc) and **OpenCode** (its own supported CLI — v2 `session list/export/stats --json`, v1
+`opencode db --format json` — plus version detection, JSONC config and /proc). Missing providers get an
+onboarding panel (and headless instructions) with official install commands, a visible-terminal installation
+workflow that shows the exact command and requires explicit confirmation, authentication guidance and
+post-install verification.
+
+The GUI page offers Overview, Agents, Sessions, Observability (event stream, tool calls, turn traces),
+Resources, Usage & Quota (rate-limit windows with reset countdown), Reliability (infrastructure vs agent vs
+*suspected* behavioral failures), Security (sandbox/approval visibility), Economics (provider-measured cost;
+no fabricated API estimates) and Audit & Evidence (provenance, export, deletion). The CLI mirrors everything
+headless:
+
+```bash
+SystemMonitor --cli ai status|providers|agents|sessions|usage|resources|events|traces|failures|diagnostics|watch
+SystemMonitor --cli ai status --provider codex          # or --provider opencode
+SystemMonitor --cli ai usage --json                     # machine-readable
+SystemMonitor --cli ai install-guidance                 # headless installation help
+SystemMonitor --cli ai export / delete-history          # local history (0600, retention-bounded)
+```
+
+History is bounded JSONL under the app config dir (retention + byte budget, dedup on compaction). Collection
+can be disabled or tuned in Settings → AI Monitor. Unsupported capabilities (e.g. OpenCode local rate limits,
+Codex API cost) are reported as unsupported — never estimated. See `docs/AI_MONITOR.md` for the full
+data-source, privacy and provider-integration documentation.
+
 ## Persistence
 
 `~/.config/SystemMonitor` (0700) holds `settings.json`, `proxy-profiles.json`, `dns-profiles.json` and `backups/`.

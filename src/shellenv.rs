@@ -26,7 +26,16 @@ pub enum Shell {
 }
 
 pub const ALL: [Shell; 3] = [Shell::Bash, Shell::Zsh, Shell::Fish];
-pub const PROXY_VARS: [&str; 8] = ["http_proxy", "https_proxy", "all_proxy", "no_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"];
+pub const PROXY_VARS: [&str; 8] = [
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+];
 
 impl Shell {
     pub fn parse(s: &str) -> Option<Shell> {
@@ -57,19 +66,30 @@ pub struct Dirs {
 
 impl Dirs {
     pub fn current() -> Dirs {
-        Dirs { home: crate::linux::home(), config: crate::linux::config_home() }
+        Dirs {
+            home: crate::linux::home(),
+            config: crate::linux::config_home(),
+        }
     }
     /// File that gets the managed block (bash/zsh) or the whole snippet (fish: its own `conf.d` file, config.fish is never edited).
     pub fn startup_file(&self, s: Shell) -> PathBuf {
         match s {
             Shell::Bash => self.home.join(".bashrc"),
-            Shell::Zsh => std::env::var_os("ZDOTDIR").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| self.home.clone()).join(".zshrc"),
+            Shell::Zsh => std::env::var_os("ZDOTDIR")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .unwrap_or_else(|| self.home.clone())
+                .join(".zshrc"),
             Shell::Fish => self.config.join("fish/conf.d/systemmonitor-proxy.fish"),
         }
     }
     pub fn env_file(&self, s: Shell) -> PathBuf {
         let base = self.config.join("SystemMonitor");
-        base.join(if s == Shell::Fish { "proxy.fish" } else { "proxy.env" })
+        base.join(if s == Shell::Fish {
+            "proxy.fish"
+        } else {
+            "proxy.env"
+        })
     }
 }
 
@@ -84,7 +104,10 @@ fn fish_quote(v: &str) -> String {
 /// Script that makes a shell's proxy variables match `vars`; with no vars it unsets them all
 /// (this is what `eval` in an existing terminal needs after the proxy was disabled).
 pub fn export_script(shell: Shell, vars: &[(String, String)]) -> String {
-    let vars: Vec<&(String, String)> = vars.iter().filter(|(k, _)| PROXY_VARS.contains(&k.as_str())).collect();
+    let vars: Vec<&(String, String)> = vars
+        .iter()
+        .filter(|(k, _)| PROXY_VARS.contains(&k.as_str()))
+        .collect();
     let mut out = String::new();
     match shell {
         Shell::Bash | Shell::Zsh => {
@@ -110,8 +133,14 @@ pub fn export_script(shell: Shell, vars: &[(String, String)]) -> String {
 fn block_for(s: Shell, d: &Dirs) -> String {
     let env = d.env_file(s);
     match s {
-        Shell::Fish => format!("{BEGIN}\nif test -f {p}\n    source {p}\nend\n{END}\n", p = fish_quote(&env.to_string_lossy())),
-        _ => format!("{BEGIN}\n[ -f {p} ] && . {p}\n{END}\n", p = sh_quote(&env.to_string_lossy())),
+        Shell::Fish => format!(
+            "{BEGIN}\nif test -f {p}\n    source {p}\nend\n{END}\n",
+            p = fish_quote(&env.to_string_lossy())
+        ),
+        _ => format!(
+            "{BEGIN}\n[ -f {p} ] && . {p}\n{END}\n",
+            p = sh_quote(&env.to_string_lossy())
+        ),
     }
 }
 
@@ -155,13 +184,30 @@ fn syntax_ok(shell: Shell, file: &Path) -> Result<(), String> {
     if which(prog).is_none() {
         return Ok(());
     }
-    let out = std::process::Command::new(prog).args(args).arg(file).output().map_err(|e| e.to_string())?;
-    if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+    let out = std::process::Command::new(prog)
+        .args(args)
+        .arg(file)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
 }
 
 fn backup(file: &Path, shell: Shell) -> Result<Option<PathBuf>, String> {
-    let Ok(content) = fs::read(file) else { return Ok(None) };
-    let dst = backup_dir("shell").join(format!("{}.{}.{}.bak", shell.name(), now_secs(), file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+    let Ok(content) = fs::read(file) else {
+        return Ok(None);
+    };
+    let dst = backup_dir("shell").join(format!(
+        "{}.{}.{}.bak",
+        shell.name(),
+        now_secs(),
+        file.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    ));
     fs::write(&dst, content).map_err(|e| format!("backup {}: {e}", dst.display()))?;
     Ok(Some(dst))
 }
@@ -173,11 +219,15 @@ fn real_path(p: &Path) -> PathBuf {
 
 fn mode_of(p: &Path) -> u32 {
     use std::os::unix::fs::PermissionsExt;
-    fs::metadata(p).map(|m| m.permissions().mode() & 0o777).unwrap_or(0o644)
+    fs::metadata(p)
+        .map(|m| m.permissions().mode() & 0o777)
+        .unwrap_or(0o644)
 }
 
 pub fn is_installed(shell: Shell, d: &Dirs) -> bool {
-    fs::read_to_string(d.startup_file(shell)).map(|t| t.lines().any(|l| l == BEGIN)).unwrap_or(false)
+    fs::read_to_string(d.startup_file(shell))
+        .map(|t| t.lines().any(|l| l == BEGIN))
+        .unwrap_or(false)
 }
 
 /// Install (or refresh) the block for one shell. Idempotent.
@@ -185,12 +235,24 @@ pub fn install(shell: Shell, d: &Dirs) -> Result<String, String> {
     let file = d.startup_file(shell);
     let target = real_path(&file);
     let old = fs::read_to_string(&target).unwrap_or_default();
-    let new = if shell == Shell::Fish { block_for(shell, d) } else { with_block(&old, &block_for(shell, d)) };
+    let new = if shell == Shell::Fish {
+        block_for(shell, d)
+    } else {
+        with_block(&old, &block_for(shell, d))
+    };
     if new == old {
-        return Ok(format!("{}: already set up ({})", shell.name(), file.display()));
+        return Ok(format!(
+            "{}: already set up ({})",
+            shell.name(),
+            file.display()
+        ));
     }
     let bak = backup(&target, shell)?;
-    let mode = if target.exists() { mode_of(&target) } else { 0o644 };
+    let mode = if target.exists() {
+        mode_of(&target)
+    } else {
+        0o644
+    };
     write_atomic(&target, &new, mode)?;
     let verify = (|| {
         let back = fs::read_to_string(&target).map_err(|e| e.to_string())?;
@@ -212,19 +274,35 @@ pub fn install(shell: Shell, d: &Dirs) -> Result<String, String> {
                 let _ = fs::remove_file(&target);
             }
         }
-        return Err(format!("{}: {e}; {} restored", shell.name(), file.display()));
+        return Err(format!(
+            "{}: {e}; {} restored",
+            shell.name(),
+            file.display()
+        ));
     }
-    Ok(format!("{}: block added to {}{}", shell.name(), file.display(), bak.map(|b| format!(" (backup {})", b.display())).unwrap_or_default()))
+    Ok(format!(
+        "{}: block added to {}{}",
+        shell.name(),
+        file.display(),
+        bak.map(|b| format!(" (backup {})", b.display()))
+            .unwrap_or_default()
+    ))
 }
 
 /// Remove the block for one shell; a fish snippet file we created is deleted, everything else is left alone.
 pub fn remove(shell: Shell, d: &Dirs) -> Result<String, String> {
     let file = d.startup_file(shell);
     let target = real_path(&file);
-    let Ok(old) = fs::read_to_string(&target) else { return Ok(format!("{}: nothing to remove", shell.name())) };
+    let Ok(old) = fs::read_to_string(&target) else {
+        return Ok(format!("{}: nothing to remove", shell.name()));
+    };
     let (new, n) = strip_blocks(&old);
     if n == 0 {
-        return Ok(format!("{}: no managed block in {}", shell.name(), file.display()));
+        return Ok(format!(
+            "{}: no managed block in {}",
+            shell.name(),
+            file.display()
+        ));
     }
     backup(&target, shell)?;
     if shell == Shell::Fish && new.trim().is_empty() {
@@ -232,7 +310,11 @@ pub fn remove(shell: Shell, d: &Dirs) -> Result<String, String> {
     } else {
         write_atomic(&target, &new, mode_of(&target))?;
     }
-    Ok(format!("{}: removed {n} managed block(s) from {}", shell.name(), file.display()))
+    Ok(format!(
+        "{}: removed {n} managed block(s) from {}",
+        shell.name(),
+        file.display()
+    ))
 }
 
 /// Write the per-shell environment files that the blocks source. Empty `vars` removes them (proxy disabled).
@@ -251,16 +333,24 @@ pub fn write_env_files(d: &Dirs, vars: &[(String, String)]) -> Result<(), String
 /// Proxy variables applied to programs this application starts (its own "current environment").
 /// Updating it is instant and needs no restart; it cannot reach shells or programs that already run.
 fn process_cell() -> &'static std::sync::Mutex<Vec<(String, String)>> {
-    static C: std::sync::OnceLock<std::sync::Mutex<Vec<(String, String)>>> = std::sync::OnceLock::new();
+    static C: std::sync::OnceLock<std::sync::Mutex<Vec<(String, String)>>> =
+        std::sync::OnceLock::new();
     C.get_or_init(Default::default)
 }
 
 pub fn set_process_proxy(vars: &[(String, String)]) {
-    *process_cell().lock().unwrap_or_else(|e| e.into_inner()) = vars.iter().filter(|(k, _)| PROXY_VARS.contains(&k.as_str())).cloned().collect();
+    *process_cell().lock().unwrap_or_else(|e| e.into_inner()) = vars
+        .iter()
+        .filter(|(k, _)| PROXY_VARS.contains(&k.as_str()))
+        .cloned()
+        .collect();
 }
 
 pub fn apply_to(cmd: &mut std::process::Command) {
-    let vars = process_cell().lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let vars = process_cell()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
     for k in PROXY_VARS {
         match vars.iter().find(|(n, _)| n == k) {
             Some((_, v)) => cmd.env(k, v),
@@ -271,7 +361,23 @@ pub fn apply_to(cmd: &mut std::process::Command) {
 
 pub fn status(d: &Dirs) -> Vec<String> {
     ALL.iter()
-        .map(|s| format!("{:<5} {:<9} hook {:<13} {}", s.name(), if s.installed() { "installed" } else { "not found" }, if is_installed(*s, d) { "set up" } else { "not set up" }, d.startup_file(*s).display()))
+        .map(|s| {
+            format!(
+                "{:<5} {:<9} hook {:<13} {}",
+                s.name(),
+                if s.installed() {
+                    "installed"
+                } else {
+                    "not found"
+                },
+                if is_installed(*s, d) {
+                    "set up"
+                } else {
+                    "not set up"
+                },
+                d.startup_file(*s).display()
+            )
+        })
         .collect()
 }
 
@@ -282,23 +388,44 @@ mod tests {
     static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn dirs(tag: &str) -> Dirs {
-        let root = std::env::temp_dir().join(format!("sysmon-shell-{tag}-{}-{}", std::process::id(), crate::linux::now_millis()));
+        let root = std::env::temp_dir().join(format!(
+            "sysmon-shell-{tag}-{}-{}",
+            std::process::id(),
+            crate::linux::now_millis()
+        ));
         fs::create_dir_all(&root).unwrap();
         unsafe { std::env::set_var("XDG_CONFIG_HOME", root.join(".config")) };
-        Dirs { home: root.clone(), config: root.join(".config") }
+        Dirs {
+            home: root.clone(),
+            config: root.join(".config"),
+        }
     }
 
     #[test]
     fn export_scripts_quote_and_unset() {
         let v = vec![("http_proxy".to_string(), "http://u:p'w@h:80".to_string())];
         let sh = export_script(Shell::Bash, &v);
-        assert!(sh.contains(r#"export http_proxy='http://u:p'\''w@h:80'"#), "{sh}");
+        assert!(
+            sh.contains(r#"export http_proxy='http://u:p'\''w@h:80'"#),
+            "{sh}"
+        );
         assert!(sh.contains("unset https_proxy"));
         let fish = export_script(Shell::Fish, &v);
-        assert!(fish.contains(r"set -gx http_proxy 'http://u:p\'w@h:80'") && fish.contains("set -e NO_PROXY"), "{fish}");
-        assert_eq!(export_script(Shell::Zsh, &[]).lines().count(), 8, "all unset when disabled");
+        assert!(
+            fish.contains(r"set -gx http_proxy 'http://u:p\'w@h:80'")
+                && fish.contains("set -e NO_PROXY"),
+            "{fish}"
+        );
+        assert_eq!(
+            export_script(Shell::Zsh, &[]).lines().count(),
+            8,
+            "all unset when disabled"
+        );
         // foreign variables are never exported
-        assert!(!export_script(Shell::Bash, &[("LD_PRELOAD".into(), "x".into())]).contains("LD_PRELOAD"));
+        assert!(
+            !export_script(Shell::Bash, &[("LD_PRELOAD".into(), "x".into())])
+                .contains("LD_PRELOAD")
+        );
     }
 
     #[test]
@@ -310,7 +437,10 @@ mod tests {
         fs::write(&rc, original).unwrap(); // note: no trailing newline
         install(Shell::Bash, &d).unwrap();
         let after = fs::read_to_string(&rc).unwrap();
-        assert!(after.starts_with(original) && after.matches(BEGIN).count() == 1, "{after}");
+        assert!(
+            after.starts_with(original) && after.matches(BEGIN).count() == 1,
+            "{after}"
+        );
         let again = install(Shell::Bash, &d).unwrap();
         assert!(again.contains("already"), "{again}");
         assert_eq!(fs::read_to_string(&rc).unwrap(), after);
@@ -321,7 +451,12 @@ mod tests {
         // remove restores the original exactly (modulo the added newline)
         remove(Shell::Bash, &d).unwrap();
         assert_eq!(fs::read_to_string(&rc).unwrap(), format!("{original}\n"));
-        assert!(fs::read_dir(backup_dir("shell")).map(|r| r.count() > 0).unwrap_or(false), "backups were taken");
+        assert!(
+            fs::read_dir(backup_dir("shell"))
+                .map(|r| r.count() > 0)
+                .unwrap_or(false),
+            "backups were taken"
+        );
         let _ = fs::remove_dir_all(&d.home);
     }
 
@@ -331,8 +466,14 @@ mod tests {
         let d = dirs("fish");
         install(Shell::Fish, &d).unwrap();
         let f = d.startup_file(Shell::Fish);
-        assert!(f.ends_with("fish/conf.d/systemmonitor-proxy.fish") && fs::read_to_string(&f).unwrap().contains("source"));
-        assert!(!d.config.join("fish/config.fish").exists(), "config.fish is never created or edited");
+        assert!(
+            f.ends_with("fish/conf.d/systemmonitor-proxy.fish")
+                && fs::read_to_string(&f).unwrap().contains("source")
+        );
+        assert!(
+            !d.config.join("fish/config.fish").exists(),
+            "config.fish is never created or edited"
+        );
         remove(Shell::Fish, &d).unwrap();
         assert!(!f.exists());
         // zsh rc is a symlink into a dotfiles repo: the link must stay a link
@@ -342,8 +483,17 @@ mod tests {
         std::os::unix::fs::symlink(repo.join("zshrc"), d.home.join(".zshrc")).unwrap();
         unsafe { std::env::remove_var("ZDOTDIR") };
         install(Shell::Zsh, &d).unwrap();
-        assert!(fs::symlink_metadata(d.home.join(".zshrc")).unwrap().file_type().is_symlink());
-        assert!(fs::read_to_string(repo.join("zshrc")).unwrap().contains(BEGIN));
+        assert!(
+            fs::symlink_metadata(d.home.join(".zshrc"))
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert!(
+            fs::read_to_string(repo.join("zshrc"))
+                .unwrap()
+                .contains(BEGIN)
+        );
         let _ = fs::remove_dir_all(&d.home);
     }
 
@@ -361,8 +511,16 @@ mod tests {
         let d = dirs("env");
         let v = vec![("http_proxy".to_string(), "http://h:1".to_string())];
         write_env_files(&d, &v).unwrap();
-        assert!(fs::read_to_string(d.env_file(Shell::Bash)).unwrap().contains("export http_proxy='http://h:1'"));
-        assert!(fs::read_to_string(d.env_file(Shell::Fish)).unwrap().contains("set -gx http_proxy"));
+        assert!(
+            fs::read_to_string(d.env_file(Shell::Bash))
+                .unwrap()
+                .contains("export http_proxy='http://h:1'")
+        );
+        assert!(
+            fs::read_to_string(d.env_file(Shell::Fish))
+                .unwrap()
+                .contains("set -gx http_proxy")
+        );
         write_env_files(&d, &[]).unwrap();
         assert!(!d.env_file(Shell::Bash).exists() && !d.env_file(Shell::Fish).exists());
         let _ = fs::remove_dir_all(&d.home);
